@@ -4,6 +4,56 @@
 begin;
 select set_config('request.jwt.claims','{"sub":"11111111-1111-4111-8111-111111111111","app_metadata":{"portal_role":"owner"}}',true);
 select set_config('request.jwt.claim.sub','11111111-1111-4111-8111-111111111111',true);
+
+-- The fixture deliberately uses owner because the current base helper accepts
+-- staff_admin, admin, owner, and staff app_metadata portal roles.
+do $authorized_fixture$
+begin
+  if auth.uid() is null or not private.dd_is_staff_admin() then
+    raise exception 'Authorized fixture does not satisfy private.dd_is_staff_admin().';
+  end if;
+end $authorized_fixture$;
+
+-- Verify the RPC remains a narrowly granted SECURITY DEFINER function with an empty path.
+do $rpc_boundary$
+declare
+  fn_oid oid;
+  fn_is_definer boolean;
+  fn_config text[];
+  fn_acl aclitem[];
+  fn_owner text;
+begin
+  select p.oid, p.prosecdef, p.proconfig, p.proacl, pg_get_userbyid(p.proowner)
+    into fn_oid, fn_is_definer, fn_config, fn_acl, fn_owner
+  from pg_proc p
+  join pg_namespace n on n.oid = p.pronamespace
+  where n.nspname = 'public'
+    and p.proname = 'dd_record_sales_call_outcome'
+    and p.pronargs = 7;
+  if fn_oid is null or not fn_is_definer then
+    raise exception 'Call outcome RPC is missing or is not SECURITY DEFINER.';
+  end if;
+  if not coalesce(fn_config, '{}'::text[]) @> array['search_path=""']::text[] then
+    raise exception 'Call outcome RPC must pin search_path to empty.';
+  end if;
+  if fn_owner in ('anon','authenticated') then
+    raise exception 'Call outcome RPC must be owned by a trusted migration role, not an API caller role.';
+  end if;
+  raise notice 'Verified call outcome SECURITY DEFINER owner: %', fn_owner;
+  if not has_function_privilege('authenticated', fn_oid, 'EXECUTE') then
+    raise exception 'Authenticated role must have EXECUTE on the call outcome RPC.';
+  end if;
+  if has_function_privilege('anon', fn_oid, 'EXECUTE') then
+    raise exception 'Anonymous role must not have EXECUTE on the call outcome RPC.';
+  end if;
+  if exists (
+    select 1 from aclexplode(coalesce(fn_acl, acldefault('f', (select proowner from pg_proc where oid = fn_oid)))) a
+    where a.grantee = 0 and a.privilege_type = 'EXECUTE'
+  ) then
+    raise exception 'PUBLIC must not have EXECUTE on the call outcome RPC.';
+  end if;
+end $rpc_boundary$;
+
 do $proof$
 declare
   sale_id uuid;
@@ -13,7 +63,8 @@ declare
   n integer;
   attempts integer;
   denied boolean;
-  due_date date := current_date+1;
+  original_timezone text;
+  due_date date := current_date;
 begin
   insert into public.dd_sales_queue
     (contact_name,company_name,lane,source,source_confidence,consent_phone,
@@ -36,6 +87,35 @@ begin
   if retry->>'idempotent'<>'true' or retry->>'contact_event_id'<>first_call->>'contact_event_id' then
     raise exception 'Request-key retry was not idempotent';
   end if;
+
+  -- Move only this transaction's session date forward so the original due date is now past.
+  -- A same-key retry must still return its receipt; a new operation with that date must fail.
+  original_timezone := current_setting('TimeZone');
+  perform set_config('TimeZone',
+    case when extract(hour from clock_timestamp() at time zone 'UTC') >= 10
+      then 'Pacific/Kiritimati' else 'Etc/GMT+12' end, true);
+  if current_date <= due_date then
+    raise exception 'Timezone fixture did not advance the session date beyond the original due date.';
+  end if;
+  retry:=public.dd_record_sales_call_outcome(
+    sale_id,'55555555-5555-4555-8555-555555555501','NO_ANSWER',
+    'Owner to review callback',due_date,'Synthetic, no contact made',false);
+  if retry->>'idempotent'<>'true' or retry->>'contact_event_id'<>first_call->>'contact_event_id' then
+    raise exception 'Post-due-date retry did not return the original receipt.';
+  end if;
+  denied:=false;
+  begin
+    perform public.dd_record_sales_call_outcome(
+      sale_id,'55555555-5555-4555-8555-555555555508','NO_ANSWER',
+      'Owner to review callback',due_date,'New operation with overdue date',false);
+  exception when invalid_parameter_value then denied:=true;
+  end;
+  if not denied then raise exception 'New operation with overdue date was not rejected.'; end if;
+  select count(*) into n from public.dd_lead_contact_events
+    where sales_queue_id=sale_id and event_type='CALL_OUTCOME';
+  if n<>1 then raise exception 'Overdue new operation wrote an unexpected call event.'; end if;
+  perform set_config('TimeZone', original_timezone, true);
+
   if (select count(*) from public.dd_followup_tasks where sales_queue_id=sale_id and status='open')<>1 then
     raise exception 'Expected exactly one active owner follow-up';
   end if;
@@ -102,6 +182,50 @@ begin
   end;
   if not denied then raise exception 'Same-key conflicting payload was allowed'; end if;
 end $proof$;
+
+-- Missing or false phone consent blocks new call outcomes, but not historical corrections.
+do $consent$
+declare
+  consent_sale_id uuid;
+  denied boolean;
+  attempts integer;
+begin
+  insert into public.dd_sales_queue
+    (contact_name,company_name,lane,source,source_confidence,consent_phone,
+     contact_pressure_state,campaign_eligible,sales_metadata)
+  values ('QA Consent Fixture','QA Consent Fixture','INBOUND','GMAIL_INBOUND',
+          'VERIFIED',true,'NORMAL',false,'{"isolated_test":true}'::jsonb)
+  returning id into consent_sale_id;
+  perform public.dd_record_sales_call_outcome(
+    consent_sale_id,'55555555-5555-4555-8555-555555555601','NO_ANSWER',
+    null,null,'Synthetic consent fixture call',false);
+
+  update public.dd_sales_queue set consent_phone=false where id=consent_sale_id;
+  denied:=false;
+  begin
+    perform public.dd_record_sales_call_outcome(
+      consent_sale_id,'55555555-5555-4555-8555-555555555602','NO_ANSWER',
+      null,null,'Must fail when phone consent is false',false);
+  exception when insufficient_privilege then denied:=true;
+  end;
+  if not denied then raise exception 'False phone consent did not block a new call outcome.'; end if;
+
+  update public.dd_sales_queue set consent_phone=null where id=consent_sale_id;
+  denied:=false;
+  begin
+    perform public.dd_record_sales_call_outcome(
+      consent_sale_id,'55555555-5555-4555-8555-555555555603','NO_ANSWER',
+      null,null,'Must fail when phone consent is unknown',false);
+  exception when insufficient_privilege then denied:=true;
+  end;
+  if not denied then raise exception 'Unknown phone consent did not block a new call outcome.'; end if;
+
+  perform public.dd_record_sales_call_outcome(
+    consent_sale_id,'55555555-5555-4555-8555-555555555604','NO_ANSWER',
+    null,null,'Historical correction with unknown consent; no new contact',true);
+  select contact_attempts into attempts from public.dd_sales_queue where id=consent_sale_id;
+  if attempts<>1 then raise exception 'Historical correction under unknown consent counted as a new contact.'; end if;
+end $consent$;
 
 -- The authenticated RPC is not a public staff bypass: non-staff app_metadata must fail closed.
 select set_config('request.jwt.claims','{"sub":"11111111-1111-4111-8111-111111111111","app_metadata":{"portal_role":"customer"}}',true);

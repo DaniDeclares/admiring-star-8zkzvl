@@ -96,10 +96,6 @@ begin
   if v_result in ('NEEDS_INFO','QUOTE_REQUESTED','CALL_BACK_LATER') and not v_needs_task then
     raise exception 'This outcome needs a defined owner action and due date.' using errcode = '22023';
   end if;
-  if p_next_action_date is not null and p_next_action_date < current_date then
-    raise exception 'A new follow-up due date cannot be in the past.' using errcode = '22023';
-  end if;
-
   v_signature := md5(jsonb_build_object(
     'sales_queue_id',p_sales_queue_id,'outcome',v_result,
     'action',v_action,'due',p_next_action_date,
@@ -134,10 +130,16 @@ begin
     );
   end if;
 
+  -- Idempotent retries must return their original receipt even after the due date passes.
+  -- Only genuinely new operations are subject to the overdue-date rejection.
+  if p_next_action_date is not null and p_next_action_date < current_date then
+    raise exception 'A new follow-up due date cannot be in the past.' using errcode = '22023';
+  end if;
+
   if not v_correct and (
        coalesce(v_sale.do_not_contact,false)
        or coalesce(v_sale.contact_pressure_state,'NORMAL') <> 'NORMAL'
-       or coalesce(v_sale.consent_phone,true) = false
+       or v_sale.consent_phone is distinct from true
        or (v_sale.next_permitted_contact_at is not null and v_sale.next_permitted_contact_at > now())
      ) then
     raise exception 'Contact is paused or suppressed: manual authorization review required.' using errcode = '42501';
@@ -161,7 +163,7 @@ begin
     p_sales_queue_id,
     case when v_correct then 'CALL_OUTCOME_CORRECTION' else 'CALL_OUTCOME' end,
     'PHONE',case when v_correct then 'NONE' else 'OUTBOUND' end,
-    v_result,now(),'DANI_HQ',p_operation_key::text,
+    v_result,clock_timestamp(),'DANI_HQ',p_operation_key::text,
     jsonb_build_object(
       'request_signature',v_signature,
       'owner_user_id',auth.uid(),
@@ -234,4 +236,4 @@ $$;
 revoke all on function public.dd_record_sales_call_outcome(uuid,uuid,text,text,date,text,boolean) from public,anon;
 grant execute on function public.dd_record_sales_call_outcome(uuid,uuid,text,text,date,text,boolean) to authenticated;
 comment on function public.dd_record_sales_call_outcome(uuid,uuid,text,text,date,text,boolean) is
-  'Authenticated staff one-save phone outcome; atomic history + linked owner task. Never sends contact or creates quotes/payments.';
+  'SECURITY DEFINER RPC with search_path empty; requires auth.uid() and private.dd_is_staff_admin(). EXECUTE granted to authenticated; PUBLIC and anon revoked. Atomic owner-entered phone outcome + follow-up only; never sends contact or creates quotes/payments.';
