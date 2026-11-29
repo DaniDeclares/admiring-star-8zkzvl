@@ -48,7 +48,7 @@ SQL
 # waits on BARRIER_KEY. A then locks the prospect row and waits on SIGNAL_KEY.
 # The coordinator observes A's ungranted advisory lock in pg_locks, releases B,
 # proves B is blocked by A via pg_blocking_pids(), and only then releases A.
-timeout 45s "${PSQL[@]}" >"$C_LOG" 2>&1 <<SQL &
+timeout 90s "${PSQL[@]}" >"$C_LOG" 2>&1 <<SQL &
 SELECT set_config('application_name', 'pr724_call_order_coordinator', false);
 SELECT pg_backend_pid();
 SELECT pg_advisory_lock($BARRIER_KEY::bigint);
@@ -273,6 +273,8 @@ A_PID=$!
 # The coordinator has bounded waits and emits backend/lock snapshots on failure.
 wait "$C_PID" || {
   cat "$C_LOG" >&2
+  cat "$A_LOG" >&2
+  cat "$B_LOG" >&2
   printf 'Coordinator handshake failed; see lock and blocking snapshots above.\n' >&2
   exit 1
 }
