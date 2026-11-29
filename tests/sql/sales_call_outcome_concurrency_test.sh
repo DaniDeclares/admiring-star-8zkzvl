@@ -12,17 +12,24 @@ if [[ -z "$DB_CONTAINER" ]]; then
 fi
 
 PSQL=(docker exec -i "$DB_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U postgres -d postgres)
-read -r SALE_ID OP_A OP_B < <(python3 -c "import uuid; print(uuid.uuid4(), uuid.uuid4(), uuid.uuid4())")
+read -r SALE_ID OP_A OP_B BARRIER_KEY < <(python3 -c "import uuid; print(uuid.uuid4(), uuid.uuid4(), uuid.uuid4(), uuid.uuid4().int & ((1 << 63) - 1))")
 OWNER_ID='11111111-1111-4111-8111-111111111111'
 B_LOG="$(mktemp)"
+C_LOG="$(mktemp)"
 B_PID=''
+C_PID=''
 
 cleanup() {
   if [[ -n "$B_PID" ]] && kill -0 "$B_PID" 2>/dev/null; then
+    kill "$B_PID" 2>/dev/null || true
     wait "$B_PID" || true
   fi
+  if [[ -n "$C_PID" ]] && kill -0 "$C_PID" 2>/dev/null; then
+    kill "$C_PID" 2>/dev/null || true
+    wait "$C_PID" || true
+  fi
   "${PSQL[@]}" -c "delete from public.dd_sales_queue where id = '$SALE_ID';" >/dev/null 2>&1 || true
-  rm -f "$B_LOG"
+  rm -f "$B_LOG" "$C_LOG"
 }
 trap cleanup EXIT
 
@@ -37,42 +44,87 @@ values
    '{"isolated_test":"pr724_two_session_ordering"}'::jsonb);
 SQL
 
-# Session B starts its transaction first, then waits before attempting the RPC.
-# Session A will acquire the prospect row lock during that wait and hold it
-# across the point where B attempts the RPC. With transaction-start now(),
-# B's event would be timestamped before A despite being inserted afterward.
+# A coordinator session holds the advisory barrier before B begins. It releases
+# B only after A's backend proves it has acquired the prospect row lock.
+"${PSQL[@]}" >"$C_LOG" 2>&1 <<SQL &
+SELECT set_config('application_name', 'pr724_call_order_coordinator', false);
+SELECT pg_advisory_lock($BARRIER_KEY);
+DO \$barrier\$
+DECLARE
+  v_attempt integer;
+  v_a_holds_lock boolean := false;
+BEGIN
+  FOR v_attempt IN 1..200 LOOP
+    IF EXISTS (
+      SELECT 1 FROM pg_stat_activity
+      WHERE application_name = 'pr724_call_order_a'
+        AND state = 'active'
+        AND query LIKE '%pg_sleep%'
+    ) THEN
+      v_a_holds_lock := true;
+      EXIT;
+    END IF;
+    PERFORM pg_sleep(0.05);
+  END LOOP;
+  IF NOT v_a_holds_lock THEN
+    RAISE EXCEPTION 'Session A did not reach its row-lock hold before barrier timeout.';
+  END IF;
+  PERFORM pg_advisory_unlock(${BARRIER_KEY}::bigint);
+  RAISE NOTICE 'Released Session B after Session A acquired the prospect row lock.';
+END
+\$barrier\$;
+SQL
+C_PID=$!
+
+# The coordinator is in its bounded wait only after it has acquired the lock.
+c_ready=0
+for _ in $(seq 1 200); do
+  c_ready="$("${PSQL[@]}" -Atqc "select count(*) from pg_stat_activity where application_name = 'pr724_call_order_coordinator' and state = 'active' and query like 'DO %'")"
+  if [[ "$c_ready" -gt 0 ]]; then
+    break
+  fi
+  sleep 0.05
+done
+if [[ "$c_ready" -eq 0 ]]; then
+  cat "$C_LOG" >&2
+  printf 'Coordinator did not acquire the advisory barrier before timeout.\n' >&2
+  exit 1
+fi
+
+# B's transaction starts before A's and waits at the coordinator-owned barrier.
 "${PSQL[@]}" >"$B_LOG" 2>&1 <<SQL &
 BEGIN;
 SELECT set_config('application_name', 'pr724_call_order_b', true);
 SELECT set_config('request.jwt.claim.sub', '$OWNER_ID', true);
 SELECT set_config('request.jwt.claims',
   '{"sub":"$OWNER_ID","app_metadata":{"portal_role":"owner"}}', true);
-SELECT pg_sleep(8);
+SELECT pg_advisory_lock($BARRIER_KEY);
 SELECT public.dd_record_sales_call_outcome(
   '$SALE_ID', '$OP_B', 'NO_ANSWER', NULL, NULL,
   'Session B transaction began first and waited for the prospect lock', false
 );
+SELECT pg_advisory_unlock($BARRIER_KEY);
 COMMIT;
 SQL
 B_PID=$!
 
-# Wait until B is demonstrably active in its transaction before starting A.
-b_active=0
+b_waiting=0
 for _ in $(seq 1 200); do
-  b_active="$("${PSQL[@]}" -Atqc "select count(*) from pg_stat_activity where application_name = 'pr724_call_order_b' and state = 'active' and query like '%pg_sleep%'")"
-  if [[ "$b_active" -gt 0 ]]; then
+  b_waiting="$("${PSQL[@]}" -Atqc "select count(*) from pg_stat_activity where application_name = 'pr724_call_order_b' and state = 'active' and wait_event_type = 'Lock' and query like '%pg_advisory_lock%'")"
+  if [[ "$b_waiting" -gt 0 ]]; then
     break
   fi
   sleep 0.05
 done
-if [[ "$b_active" -eq 0 ]]; then
+if [[ "$b_waiting" -eq 0 ]]; then
   cat "$B_LOG" >&2
-  printf 'Session B did not enter its pre-lock wait.\n' >&2
+  printf 'Session B did not block on the coordinator-owned advisory barrier before timeout.\n' >&2
   exit 1
 fi
 
-# A starts after B, locks the prospect first, and inserts its event after
-# holding the lock. B then wakes, waits for A to commit, and inserts second.
+# A starts after B's transaction is waiting, acquires the prospect row lock,
+# and holds it briefly. The coordinator observes that lock hold and releases B.
+# B can then attempt the RPC, but cannot insert until A commits.
 "${PSQL[@]}" <<SQL
 BEGIN;
 SELECT set_config('application_name', 'pr724_call_order_a', true);
@@ -80,13 +132,19 @@ SELECT set_config('request.jwt.claim.sub', '$OWNER_ID', true);
 SELECT set_config('request.jwt.claims',
   '{"sub":"$OWNER_ID","app_metadata":{"portal_role":"owner"}}', true);
 SELECT id FROM public.dd_sales_queue WHERE id = '$SALE_ID' FOR UPDATE;
-SELECT pg_sleep(12);
+SELECT pg_sleep(1);
 SELECT public.dd_record_sales_call_outcome(
   '$SALE_ID', '$OP_A', 'NO_ANSWER', NULL, NULL,
   'Session A acquired the row lock after session B began', false
 );
 COMMIT;
 SQL
+
+wait "$C_PID" || {
+  cat "$C_LOG" >&2
+  exit 1
+}
+C_PID=''
 
 wait "$B_PID" || {
   cat "$B_LOG" >&2
