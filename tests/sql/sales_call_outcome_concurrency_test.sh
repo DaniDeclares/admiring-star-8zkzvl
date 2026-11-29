@@ -62,6 +62,7 @@ DECLARE
   v_b_barrier_waiting boolean := false;
   v_b_blocked_by_a boolean := false;
   v_snapshot jsonb;
+  v_started_at timestamptz := clock_timestamp();
 BEGIN
   v_attempt := 0;
   LOOP
@@ -106,6 +107,7 @@ BEGIN
     SELECT jsonb_build_object(
       'step', 'wait_for_A_signal_and_B_barrier',
       'attempts', v_attempt,
+      'elapsed_ms', round(extract(epoch from clock_timestamp() - v_started_at) * 1000)::bigint,
       'a_pid', v_a_pid,
       'b_pid', v_b_pid,
       'activity', (SELECT jsonb_agg(jsonb_build_object(
@@ -126,6 +128,7 @@ BEGIN
   RAISE NOTICE 'Handshake observed: A backend % holds the prospect transaction and waits on signal advisory key; B backend % waits on barrier key.', v_a_pid, v_b_pid;
   PERFORM pg_advisory_unlock($BARRIER_KEY::bigint);
 
+  v_started_at := clock_timestamp();
   v_attempt := 0;
   LOOP
     v_attempt := v_attempt + 1;
@@ -152,6 +155,7 @@ BEGIN
     SELECT jsonb_build_object(
       'step', 'wait_for_B_blocked_by_A',
       'attempts', v_attempt,
+      'elapsed_ms', round(extract(epoch from clock_timestamp() - v_started_at) * 1000)::bigint,
       'a_pid', v_a_pid,
       'b_pid', v_b_pid,
       'a_transaction_lock', (SELECT jsonb_agg(jsonb_build_object(
@@ -208,7 +212,7 @@ if [[ "$c_ready" != "t" ]]; then
 fi
 
 # B begins its transaction first and waits on the coordinator-owned barrier.
-"${PSQL[@]}" >"$B_LOG" 2>&1 <<SQL &
+timeout 45s "${PSQL[@]}" >"$B_LOG" 2>&1 <<SQL &
 SELECT set_config('application_name', 'pr724_call_order_b', false);
 SELECT pg_backend_pid();
 BEGIN;
@@ -249,7 +253,7 @@ fi
 
 # A starts only after B is confirmed waiting. It locks the prospect row, then
 # blocks on SIGNAL_KEY until the coordinator proves B is blocked by A.
-"${PSQL[@]}" >"$A_LOG" 2>&1 <<SQL &
+timeout 45s "${PSQL[@]}" >"$A_LOG" 2>&1 <<SQL &
 SELECT set_config('application_name', 'pr724_call_order_a', false);
 SELECT pg_backend_pid();
 BEGIN;
