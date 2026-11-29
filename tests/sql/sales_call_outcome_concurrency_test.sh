@@ -5,7 +5,7 @@ DB_CONTAINER="${1:-}"
 if [[ -z "$DB_CONTAINER" ]]; then
   mapfile -t db_containers < <(docker ps --format '{{.Names}}' | grep '^supabase_db_' || true)
   if [[ "${#db_containers[@]}" -ne 1 ]]; then
-    printf 'Expected exactly one local Supabase database container; found %s\\n' "${#db_containers[@]}" >&2
+    printf 'Expected exactly one local Supabase database container; found %s\n' "${#db_containers[@]}" >&2
     exit 1
   fi
   DB_CONTAINER="${db_containers[0]}"
@@ -53,7 +53,7 @@ SELECT set_config('application_name', 'pr724_call_order_coordinator', false);
 SELECT pg_backend_pid();
 SELECT pg_advisory_lock($BARRIER_KEY::bigint);
 SELECT pg_advisory_lock($SIGNAL_KEY::bigint);
-DO \\$barrier\\$
+DO \$barrier\$
 DECLARE
   v_attempt integer;
   v_a_pid integer;
@@ -162,7 +162,7 @@ BEGIN
   RAISE NOTICE 'Blocking proof passed: B backend % is blocked by A backend %; releasing A signal lock.', v_b_pid, v_a_pid;
   PERFORM pg_advisory_unlock($SIGNAL_KEY::bigint);
 END
-\\$barrier\\$;
+\$barrier\$;
 SQL
 C_PID=$!
 
@@ -189,7 +189,7 @@ for _ in $(seq 1 200); do
 done
 if [[ "$c_ready" != "t" ]]; then
   cat "$C_LOG" >&2
-  printf 'Coordinator did not acquire both advisory locks before timeout.\\n' >&2
+  printf 'Coordinator did not acquire both advisory locks before timeout.\n' >&2
   exit 1
 fi
 
@@ -229,7 +229,7 @@ for _ in $(seq 1 200); do
 done
 if [[ "$b_waiting" -eq 0 ]]; then
   cat "$B_LOG" >&2
-  printf 'Session B did not queue on the coordinator barrier before timeout.\\n' >&2
+  printf 'Session B did not queue on the coordinator barrier before timeout.\n' >&2
   exit 1
 fi
 
@@ -255,7 +255,7 @@ A_PID=$!
 # The coordinator has bounded waits and emits backend/lock snapshots on failure.
 wait "$C_PID" || {
   cat "$C_LOG" >&2
-  printf 'Coordinator handshake failed; see lock and blocking snapshots above.\\n' >&2
+  printf 'Coordinator handshake failed; see lock and blocking snapshots above.\n' >&2
   exit 1
 }
 C_PID=''
@@ -282,7 +282,7 @@ ordering="$("${PSQL[@]}" -Atqc "
     and event_type = 'CALL_OUTCOME'
 ")"
 if [[ "$ordering" != "t" ]]; then
-  printf 'FAIL: call-event timestamps did not follow row-lock/insert order.\\n' >&2
+  printf 'FAIL: call-event timestamps did not follow row-lock/insert order.\n' >&2
   "${PSQL[@]}" -c "
     select external_reference, occurred_at
     from public.dd_lead_contact_events
@@ -294,4 +294,4 @@ if [[ "$ordering" != "t" ]]; then
 fi
 
 cat "$C_LOG" "$A_LOG" "$B_LOG"
-printf 'PASS: pg_locks proved A waiting on the signal advisory lock; pg_blocking_pids proved B blocked by A; occurred_at orders A before B.\\n'
+printf 'PASS: pg_locks proved A waiting on the signal advisory lock; pg_blocking_pids proved B blocked by A; occurred_at orders A before B.\n'
