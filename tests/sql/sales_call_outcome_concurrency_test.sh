@@ -126,9 +126,17 @@ BEGIN
   RAISE NOTICE 'Handshake observed: A backend % holds the prospect transaction and waits on signal advisory key; B backend % waits on barrier key.', v_a_pid, v_b_pid;
   PERFORM pg_advisory_unlock($BARRIER_KEY::bigint);
 
-  FOR v_attempt IN 1..300 LOOP
+  v_attempt := 0;
+  LOOP
+    v_attempt := v_attempt + 1;
     PERFORM pg_stat_clear_snapshot();
     v_b_blocked_by_a := v_a_pid = ANY(pg_blocking_pids(v_b_pid))
+      AND EXISTS (
+        SELECT 1 FROM pg_locks
+        WHERE pid = v_a_pid
+          AND locktype = 'transactionid'
+          AND granted
+      )
       AND EXISTS (
         SELECT 1 FROM pg_locks
         WHERE pid = v_b_pid
