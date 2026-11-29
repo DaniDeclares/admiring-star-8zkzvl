@@ -63,7 +63,10 @@ DECLARE
   v_b_blocked_by_a boolean := false;
   v_snapshot jsonb;
 BEGIN
-  FOR v_attempt IN 1..300 LOOP
+  v_attempt := 0;
+  LOOP
+    v_attempt := v_attempt + 1;
+    PERFORM pg_stat_clear_snapshot();
     SELECT pid INTO v_a_pid
     FROM pg_stat_activity
     WHERE application_name = 'pr724_call_order_a'
@@ -95,6 +98,7 @@ BEGIN
     );
 
     EXIT WHEN v_a_waiting AND v_b_barrier_waiting;
+    EXIT WHEN v_attempt >= 300;
     PERFORM pg_sleep(0.05);
   END LOOP;
 
@@ -123,6 +127,7 @@ BEGIN
   PERFORM pg_advisory_unlock($BARRIER_KEY::bigint);
 
   FOR v_attempt IN 1..300 LOOP
+    PERFORM pg_stat_clear_snapshot();
     v_b_blocked_by_a := v_a_pid = ANY(pg_blocking_pids(v_b_pid))
       AND EXISTS (
         SELECT 1 FROM pg_locks
@@ -131,6 +136,7 @@ BEGIN
           AND locktype = 'transactionid'
       );
     EXIT WHEN v_b_blocked_by_a;
+    EXIT WHEN v_attempt >= 300;
     PERFORM pg_sleep(0.05);
   END LOOP;
 
