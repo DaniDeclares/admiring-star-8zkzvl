@@ -118,6 +118,8 @@ begin
     where sales_queue_id=sale_id and event_type='CALL_OUTCOME';
   if n<>1 then raise exception 'Overdue new operation wrote an unexpected call event.'; end if;
   perform set_config('TimeZone', original_timezone, true);
+  -- Later new operations use today's date in the restored session zone.
+  due_date := current_date;
 
   if (select count(*) from public.dd_followup_tasks where sales_queue_id=sale_id and status='open')<>1 then
     raise exception 'Expected exactly one active owner follow-up';
