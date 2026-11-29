@@ -1,6 +1,6 @@
--- Run ONLY after the new migration has been applied to the isolated DANI tester.
--- The test creates synthetic records inside a transaction and ROLLS EVERYTHING BACK.
--- DO NOT run in production; never substitute real customers, calls or money.
+-- Run ONLY against a disposable local Supabase database after candidate migrations.
+-- Synthetic records and temporary test-only schema relaxations are inside one transaction and ROLLED BACK.
+-- Never run in Production or a populated Tester database; never use real customers, calls or money.
 begin;
 select set_config('request.jwt.claims','{"sub":"11111111-1111-4111-8111-111111111111","app_metadata":{"portal_role":"owner"}}',true);
 select set_config('request.jwt.claim.sub','11111111-1111-4111-8111-111111111111',true);
@@ -210,6 +210,9 @@ begin
   end;
   if not denied then raise exception 'False phone consent did not block a new call outcome.'; end if;
 
+  -- The production schema keeps consent_phone NOT NULL DEFAULT false. Temporarily relax
+  -- that constraint only inside this rollback-only test to exercise the defensive NULL path.
+  alter table public.dd_sales_queue alter column consent_phone drop not null;
   update public.dd_sales_queue set consent_phone=null where id=consent_sale_id;
   denied:=false;
   begin

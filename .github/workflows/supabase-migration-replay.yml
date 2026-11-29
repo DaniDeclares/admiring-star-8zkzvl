@@ -753,6 +753,18 @@ jobs:
       - name: Replay migrations from scratch without seed data
         run: supabase db reset --no-seed
 
+      - name: Run rollback-only sales call SQL proof
+        run: |
+          db_container="$(docker ps --format '{{.Names}}' | grep '^supabase_db_' | head -n 1)"
+          test -n "$db_container"
+          docker exec -i "$db_container" psql -X -v ON_ERROR_STOP=1 -U postgres -d postgres < tests/sql/sales_call_outcome_atomic_test.sql
+
+      - name: Run two-session sales call event ordering proof
+        run: |
+          db_container="$(docker ps --format '{{.Names}}' | grep '^supabase_db_' | head -n 1)"
+          test -n "$db_container"
+          bash tests/sql/sales_call_outcome_concurrency_test.sh "$db_container"
+
       - name: Stop isolated local Supabase
         if: always()
         run: supabase stop --no-backup || true
