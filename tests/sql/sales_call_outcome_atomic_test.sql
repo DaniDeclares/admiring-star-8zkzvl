@@ -66,6 +66,12 @@ declare
   original_timezone text;
   due_date date := current_date;
 begin
+  original_timezone := current_setting('TimeZone');
+  -- Capture the due date at UTC-12, then probe at UTC+14. The 26-hour
+  -- offset guarantees the session date advances beyond due_date at every UTC hour.
+  perform set_config('TimeZone', 'Etc/GMT+12', true);
+  due_date := current_date;
+
   insert into public.dd_sales_queue
     (contact_name,company_name,lane,source,source_confidence,consent_phone,
      contact_pressure_state,campaign_eligible,sales_metadata)
@@ -90,10 +96,7 @@ begin
 
   -- Move only this transaction's session date forward so the original due date is now past.
   -- A same-key retry must still return its receipt; a new operation with that date must fail.
-  original_timezone := current_setting('TimeZone');
-  perform set_config('TimeZone',
-    case when extract(hour from clock_timestamp() at time zone 'UTC') >= 10
-      then 'Pacific/Kiritimati' else 'Etc/GMT+12' end, true);
+  perform set_config('TimeZone', 'Pacific/Kiritimati', true);
   if current_date <= due_date then
     raise exception 'Timezone fixture did not advance the session date beyond the original due date.';
   end if;
