@@ -115,10 +115,13 @@ jobs:
           # appending the candidate, CI could pass without executing its DDL.
           clock_migration="20261017061526_owner_provider_work_clock_existing_ledger.sql"
           review_migration="20261030054901_20261028213000_owner_review_artifacts.sql"
+          sales_migration="20261129150642_sales_call_outcome_single_save_hardening_20261129.sql"
           test -f "supabase/migrations/$clock_migration"
           test -f "supabase/migrations/$review_migration"
+          test -f "supabase/migrations/$sales_migration"
           cp "supabase/migrations/$clock_migration" "$RUNNER_TEMP/$clock_migration"
           cp "supabase/migrations/$review_migration" "$RUNNER_TEMP/$review_migration"
+          cp "supabase/migrations/$sales_migration" "$RUNNER_TEMP/$sales_migration"
           python3 scripts/assemble_production_replay_workspace.py . "$RUNNER_TEMP/replay-migrations" --legacy-cutoff 20260930140500 --report assembly-report.json
           rm -f supabase/migrations/*.sql
           cp "$RUNNER_TEMP"/replay-migrations/*.sql supabase/migrations/
@@ -131,9 +134,16 @@ jobs:
           test -f "$RUNNER_TEMP/$review_migration"
           test ! -e "supabase/migrations/$review_migration"
           cp "$RUNNER_TEMP/$review_migration" "supabase/migrations/$review_migration"
-          echo "Hybrid replay plus clock and owner-review candidates: $(ls supabase/migrations/*.sql | wc -l) files"
+          # This PR's additive sales-call migration is not Production ledger history.
+          # Preserve it explicitly so the clean local replay and SQL proofs execute
+          # the exact candidate DDL instead of testing a schema without the RPC.
+          test -f "$RUNNER_TEMP/$sales_migration"
+          test ! -e "supabase/migrations/$sales_migration"
+          cp "$RUNNER_TEMP/$sales_migration" "supabase/migrations/$sales_migration"
+          echo "Hybrid replay plus clock, owner-review, and sales-call candidates: $(ls supabase/migrations/*.sql | wc -l) files"
           test -f "supabase/migrations/$clock_migration"
           test -f "supabase/migrations/$review_migration"
+          test -f "supabase/migrations/$sales_migration"
 
       - name: Normalize provider staging guard formatting (replay workspace only)
         run: |

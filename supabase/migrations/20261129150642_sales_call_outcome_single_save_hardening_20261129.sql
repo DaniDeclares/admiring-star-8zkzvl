@@ -132,7 +132,10 @@ begin
 
   -- Idempotent retries must return their original receipt even after the due date passes.
   -- Only genuinely new operations are subject to the overdue-date rejection.
-  if p_next_action_date is not null and p_next_action_date < current_date then
+  -- Follow-up dates are owner-entered calendar dates and task due times are New York-local.
+  -- Compare against that same business date, not the database session's often-UTC date.
+  if p_next_action_date is not null
+     and p_next_action_date < (pg_catalog.clock_timestamp() at time zone 'America/New_York')::date then
     raise exception 'A new follow-up due date cannot be in the past.' using errcode = '22023';
   end if;
 

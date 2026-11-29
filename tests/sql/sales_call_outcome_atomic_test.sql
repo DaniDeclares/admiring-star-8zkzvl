@@ -66,14 +66,8 @@ declare
   n integer;
   attempts integer;
   denied boolean;
-  original_timezone text;
-  due_date date := current_date;
+  due_date date := (clock_timestamp() at time zone 'America/New_York')::date;
 begin
-  original_timezone := current_setting('TimeZone');
-  -- Capture the due date at UTC-12, then probe at UTC+14. The 26-hour
-  -- offset guarantees the session date advances beyond due_date at every UTC hour.
-  perform set_config('TimeZone', 'Etc/GMT+12', true);
-  due_date := current_date;
 
   insert into public.dd_sales_queue
     (contact_name,company_name,lane,source,source_confidence,consent_phone,
@@ -97,12 +91,22 @@ begin
     raise exception 'Request-key retry was not idempotent';
   end if;
 
-  -- Move only this transaction's session date forward so the original due date is now past.
-  -- A same-key retry must still return its receipt; a new operation with that date must fail.
-  perform set_config('TimeZone', 'Pacific/Kiritimati', true);
-  if current_date <= due_date then
-    raise exception 'Timezone fixture did not advance the session date beyond the original due date.';
-  end if;
+  -- Re-sign this disposable synthetic receipt with a past owner-local due date.
+  -- This models a previously committed receipt whose due date has since elapsed,
+  -- without depending on the runner's UTC hour or mutating the database clock.
+  due_date := (clock_timestamp() at time zone 'America/New_York')::date - 1;
+  update public.dd_lead_contact_events
+  set metadata = jsonb_set(
+    metadata,
+    '{request_signature}',
+    to_jsonb(md5(jsonb_build_object(
+      'sales_queue_id',sale_id,'outcome','NO_ANSWER',
+      'action','Owner to review callback','due',due_date,
+      'notes','Synthetic, no contact made','correction',false
+    )::text)),
+    false
+  )
+  where id = (first_call->>'contact_event_id')::uuid;
   retry:=public.dd_record_sales_call_outcome(
     sale_id,'55555555-5555-4555-8555-555555555501','NO_ANSWER',
     'Owner to review callback',due_date,'Synthetic, no contact made',false);
@@ -120,9 +124,8 @@ begin
   select count(*) into n from public.dd_lead_contact_events
     where sales_queue_id=sale_id and event_type='CALL_OUTCOME';
   if n<>1 then raise exception 'Overdue new operation wrote an unexpected call event.'; end if;
-  perform set_config('TimeZone', original_timezone, true);
-  -- Later new operations use today's date in the restored session zone.
-  due_date := current_date;
+  -- Later new operations use today's date in the owner's business timezone.
+  due_date := (clock_timestamp() at time zone 'America/New_York')::date;
 
   if (select count(*) from public.dd_followup_tasks where sales_queue_id=sale_id and status='open')<>1 then
     raise exception 'Expected exactly one active owner follow-up';
