@@ -43,6 +43,19 @@ create unique index if not exists dd_sales_call_followup_one_active
     and status in ('open', 'in_progress')
     and sales_queue_id is not null;
 
+-- The owner-entered due date and internal task schedule share one business timezone.
+-- Keep the conversion pure and private so it can be tested at deterministic instants.
+create or replace function private.dd_owner_business_date(p_at timestamptz)
+returns date
+language sql
+immutable
+set search_path = ''
+as $$
+  select (p_at at time zone 'America/New_York')::date;
+$$;
+
+revoke all on function private.dd_owner_business_date(timestamptz) from public, anon, authenticated;
+
 create or replace function public.dd_record_sales_call_outcome(
   p_sales_queue_id uuid,
   p_operation_key uuid,
@@ -135,7 +148,7 @@ begin
   -- Follow-up dates are owner-entered calendar dates and task due times are New York-local.
   -- Compare against that same business date, not the database session's often-UTC date.
   if p_next_action_date is not null
-     and p_next_action_date < (pg_catalog.clock_timestamp() at time zone 'America/New_York')::date then
+     and p_next_action_date < private.dd_owner_business_date(pg_catalog.clock_timestamp()) then
     raise exception 'A new follow-up due date cannot be in the past.' using errcode = '22023';
   end if;
 

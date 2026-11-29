@@ -25,6 +25,10 @@ declare
   fn_config text[];
   fn_acl aclitem[];
   fn_owner text;
+  helper_oid oid;
+  helper_config text[];
+  helper_owner text;
+  helper_volatility "char";
 begin
   select p.oid, p.prosecdef, p.proconfig, p.proacl, pg_get_userbyid(p.proowner)
     into fn_oid, fn_is_definer, fn_config, fn_acl, fn_owner
@@ -55,6 +59,22 @@ begin
   ) then
     raise exception 'PUBLIC must not have EXECUTE on the call outcome RPC.';
   end if;
+
+  select p.oid, p.proconfig, pg_get_userbyid(p.proowner), p.provolatile
+    into helper_oid, helper_config, helper_owner, helper_volatility
+  from pg_proc p
+  where p.oid = 'private.dd_owner_business_date(timestamptz)'::regprocedure;
+  if helper_oid is null or helper_owner <> fn_owner then
+    raise exception 'Private owner-date helper must exist and share the RPC trusted owner.';
+  end if;
+  if not coalesce(helper_config, '{}'::text[]) @> array['search_path=""']::text[]
+     or helper_volatility <> 'i' then
+    raise exception 'Private owner-date helper must be immutable and pin an empty search_path.';
+  end if;
+  if has_function_privilege('authenticated', helper_oid, 'EXECUTE')
+     or has_function_privilege('anon', helper_oid, 'EXECUTE') then
+    raise exception 'Private owner-date helper must not be directly executable by API roles.';
+  end if;
 end $rpc_boundary$;
 
 do $proof$
@@ -66,8 +86,27 @@ declare
   n integer;
   attempts integer;
   denied boolean;
-  due_date date := (clock_timestamp() at time zone 'America/New_York')::date;
+  probe_time timestamptz;
+  session_probe_date date;
+  rpc_definition text;
+  due_date date := private.dd_owner_business_date(clock_timestamp());
 begin
+  -- At 06:00 New York time, Kiritimati is already on the next calendar date.
+  -- Use a synthetic instant so the session-vs-owner date mismatch is deterministic
+  -- regardless of the CI runner's UTC hour; the RPC must use the tested helper.
+  probe_time := (due_date::timestamp + interval '6 hours') at time zone 'America/New_York';
+  perform set_config('TimeZone', 'Pacific/Kiritimati', true);
+  session_probe_date := (probe_time at time zone 'Pacific/Kiritimati')::date;
+  if session_probe_date <> due_date + 1
+     or private.dd_owner_business_date(probe_time) <> due_date then
+    raise exception 'Owner business date did not remain New York-local when the session timezone was ahead.';
+  end if;
+  select pg_get_functiondef(
+    'public.dd_record_sales_call_outcome(uuid,uuid,text,text,date,text,boolean)'::regprocedure
+  ) into rpc_definition;
+  if position('dd_owner_business_date' in rpc_definition) = 0 then
+    raise exception 'Call outcome RPC no longer uses the tested owner business-date helper.';
+  end if;
 
   insert into public.dd_sales_queue
     (contact_name,company_name,lane,source,source_confidence,consent_phone,
@@ -75,6 +114,8 @@ begin
   values ('QA Fixture - Not a Buyer','QA Fixture - Not a Buyer','INBOUND','GMAIL_INBOUND',
           'VERIFIED',true,'NORMAL',false,'{"isolated_test":true}'::jsonb)
   returning id into sale_id;
+  -- Refresh immediately before the first RPC so a midnight boundary cannot stale the fixture.
+  due_date := private.dd_owner_business_date(clock_timestamp());
   first_call:=public.dd_record_sales_call_outcome(
     sale_id,'55555555-5555-4555-8555-555555555501','NO_ANSWER',
     'Owner to review callback',due_date,'Synthetic, no contact made',false);
@@ -94,7 +135,7 @@ begin
   -- Re-sign this disposable synthetic receipt with a past owner-local due date.
   -- This models a previously committed receipt whose due date has since elapsed,
   -- without depending on the runner's UTC hour or mutating the database clock.
-  due_date := (clock_timestamp() at time zone 'America/New_York')::date - 1;
+  due_date := private.dd_owner_business_date(clock_timestamp()) - 1;
   update public.dd_lead_contact_events
   set metadata = jsonb_set(
     metadata,
@@ -125,7 +166,7 @@ begin
     where sales_queue_id=sale_id and event_type='CALL_OUTCOME';
   if n<>1 then raise exception 'Overdue new operation wrote an unexpected call event.'; end if;
   -- Later new operations use today's date in the owner's business timezone.
-  due_date := (clock_timestamp() at time zone 'America/New_York')::date;
+  due_date := private.dd_owner_business_date(clock_timestamp());
 
   if (select count(*) from public.dd_followup_tasks where sales_queue_id=sale_id and status='open')<>1 then
     raise exception 'Expected exactly one active owner follow-up';
