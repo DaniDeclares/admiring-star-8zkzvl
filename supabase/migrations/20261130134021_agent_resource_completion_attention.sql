@@ -63,7 +63,6 @@ set search_path = ''
 as $function$
 declare
   v_run public.dd_agent_run_control%rowtype;
-  v_policy public.dd_agent_runtime_policy%rowtype;
   v_receipt jsonb;
   v_policy_snapshot jsonb;
   v_policy_token_budget integer;
@@ -77,7 +76,6 @@ declare
   v_total_tokens bigint;
   v_total_cost numeric;
   v_elapsed_seconds integer;
-  v_max_model_calls integer;
   v_missing text[] := '{}';
   v_invalid text[] := '{}';
   v_lower_bound_tokens numeric;
@@ -260,7 +258,6 @@ begin
   v_total_cost := v_run.actual_cost_usd + coalesce(p_actual_cost_usd,0)
     + v_run.reserved_cost_usd - v_estimated_cost;
   v_elapsed_seconds := greatest(0,floor(extract(epoch from clock_timestamp()-v_run.started_at))::integer);
-  v_max_model_calls := coalesce(v_policy.max_model_calls,v_policy.max_agent_turns);
 
   if v_policy_max_elapsed_seconds is not null and v_elapsed_seconds > v_policy_max_elapsed_seconds then v_exceeded := array_append(v_exceeded,'elapsed_seconds'); end if;
   if v_run.model_calls_used + 1 + greatest(v_run.reserved_model_calls-1,0) > coalesce(v_policy_max_model_calls,0) then v_exceeded := array_append(v_exceeded,'model_calls'); end if;
