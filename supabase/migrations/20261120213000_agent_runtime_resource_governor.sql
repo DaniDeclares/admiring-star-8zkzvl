@@ -334,18 +334,6 @@ begin
     return jsonb_build_object('accepted',false,'status','UNKNOWN','reason','RUN_NOT_FOUND','retryAllowed',false);
   end if;
 
-  select * into v_policy
-  from public.dd_agent_runtime_policy
-  where policy_key=v_run.runtime_policy_key;
-  if not found then
-    if v_run.status not in ('COMPLETED','CIRCUIT_BROKEN') then
-      update public.dd_agent_run_control
-      set status='PAUSED',resource_usage_status='UNKNOWN',breaker_reason='RUNTIME_POLICY_UNAVAILABLE',last_activity_at=clock_timestamp()
-      where id=p_run_id;
-    end if;
-    return jsonb_build_object('accepted',false,'status','UNKNOWN','reason','RUNTIME_POLICY_UNAVAILABLE','runStatus',v_run.status,'retryAllowed',false);
-  end if;
-  v_mode := coalesce(v_policy.resource_governance_mode,'SHADOW');
   v_receipt := coalesce(v_run.resource_usage_receipts,'{}'::jsonb) -> p_reservation_key;
   if v_receipt is null then
     return jsonb_build_object('accepted',false,'status','UNKNOWN','reason','RESERVATION_NOT_FOUND','retryAllowed',false);
@@ -361,11 +349,24 @@ begin
       'retryAllowed',false
     );
   end if;
+
+  select * into v_policy
+  from public.dd_agent_runtime_policy
+  where policy_key=v_run.runtime_policy_key;
+  if not found then
+    if v_run.status not in ('COMPLETED','CIRCUIT_BROKEN') then
+      update public.dd_agent_run_control
+      set status='PAUSED',resource_usage_status='UNKNOWN',breaker_reason='RUNTIME_POLICY_UNAVAILABLE',last_activity_at=clock_timestamp()
+      where id=p_run_id;
+    end if;
+    return jsonb_build_object('accepted',false,'status','UNKNOWN','reason','RUNTIME_POLICY_UNAVAILABLE','runStatus',v_run.status,'retryAllowed',false);
+  end if;
+  v_mode := coalesce(v_policy.resource_governance_mode,'SHADOW');
   if v_run.reserved_model_calls<=0 then
     update public.dd_agent_run_control
-    set status=case when v_mode='ENFORCE' then 'PAUSED' else status end,
-        resource_usage_status='INVALID',
-        breaker_reason=case when v_mode='ENFORCE' then 'RESOURCE_RESERVATION_COUNTER_MISMATCH' else breaker_reason end,
+    set status=case when v_mode='ENFORCE' and v_run.status not in ('COMPLETED','CIRCUIT_BROKEN') then 'PAUSED' else status end,
+        resource_usage_status=case when v_run.status in ('COMPLETED','CIRCUIT_BROKEN') then resource_usage_status else 'INVALID' end,
+        breaker_reason=case when v_mode='ENFORCE' and v_run.status not in ('COMPLETED','CIRCUIT_BROKEN') then 'RESOURCE_RESERVATION_COUNTER_MISMATCH' else breaker_reason end,
         last_activity_at=clock_timestamp()
     where id=p_run_id;
     return jsonb_build_object('accepted',false,'status','INVALID','reason','RESOURCE_RESERVATION_COUNTER_MISMATCH','retryAllowed',false);
