@@ -350,6 +350,7 @@ test('reservation replay without a fresh single-use dispatch claim never invokes
   let modelCalls=0;
   const h=setup({
     reserveResources:async()=>({authorized:true,status:'RESERVED',reservationId:'reservation-1'}),
+    recordResourceUsage:async()=>({persisted:true,accepted:true,status:'WITHIN_LIMITS'}),
     claimResourceDispatch:async()=>({claimed:false,skipped:true,reason:'RESOURCE_DISPATCH_ALREADY_CLAIMED',claimRef:'dispatch-1'}),
     routeModel:async()=>{modelCalls++;return {workerId:'file-qa',step:'Inspect existing file'};},
   },{resource_governance_mode:'ENFORCE'});
