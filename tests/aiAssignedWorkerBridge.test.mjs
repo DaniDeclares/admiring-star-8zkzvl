@@ -411,3 +411,53 @@ test('SHADOW holds an invalid reservation instead of dispatching without a ledge
   assert.equal(result.reason,'RESOURCE_RESERVATION_INVALID');
   assert.equal(modelCalls,0);
 });
+
+test('measures and persists usage before rejecting a malformed model proposal',async()=>{
+  const events=[];
+  const h=setup({
+    reserveResources:async()=>({authorized:true,status:'RESERVED'}),
+    claimResourceDispatch:async()=>({claimed:true,claimRef:'dispatch-overrun-1'}),
+    routeModel:async()=>{events.push('model');return {usage:{inputTokens:9001}};},
+    recordResourceUsage:async(args)=>{events.push('record');assert.equal(args.usage.inputTokens,9001);return {persisted:true,accepted:false,status:'EXCEEDED'};},
+  },{resource_governance_mode:'ENFORCE'});
+  const result=await executeAssignedStep(input,h.adapters);
+  assert.deepEqual(events,['model','record']);
+  assert.equal(result.state,'HELD');
+  assert.equal(result.reason,'RESOURCE_LIMIT_EXCEEDED');
+  assert.equal(result.resourceReceipt.status,'EXCEEDED');
+  assert.equal(result.resourceReceipt.dispatchClaimRef,'dispatch-overrun-1');
+});
+test('malformed model proposal retains its resource receipt when usage is otherwise acceptable',async()=>{
+  const h=setup({
+    reserveResources:async()=>({authorized:true,status:'RESERVED'}),
+    claimResourceDispatch:async()=>({claimed:true,claimRef:'dispatch-invalid-proposal'}),
+    routeModel:async()=>({usage:{inputTokens:1,outputTokens:1,modelCalls:1,toolCalls:0,retries:0,wallTimeMs:10,costUsd:0}}),
+    recordResourceUsage:async()=>({persisted:true,accepted:true,status:'WITHIN_LIMITS'}),
+  },{resource_governance_mode:'ENFORCE'});
+  const result=await executeAssignedStep(input,h.adapters);
+  assert.equal(result.state,'HELD');
+  assert.equal(result.reason,'MODEL_PROPOSAL_INVALID');
+  assert.equal(result.resourceReceipt.status,'WITHIN_LIMITS');
+  assert.equal(result.resourceReceipt.persistenceStatus,'CONFIRMED');
+});
+test('completion and delivery failures retain the computed resource receipt',async()=>{
+  const baseProposal={workerId:'file-qa',step:'Inspect existing file',usage:{inputTokens:1,outputTokens:1,modelCalls:1,toolCalls:0,retries:0,wallTimeMs:10,costUsd:0}};
+  const completion=setup({
+    routeModel:async()=>baseProposal,
+    complete:async()=>{throw new Error('completion store unavailable');},
+  });
+  const completionResult=await executeAssignedStep(input,completion.adapters);
+  assert.equal(completionResult.state,'HELD');
+  assert.equal(completionResult.reason,'COMPLETION_UNCONFIRMED');
+  assert.equal(completionResult.resourceReceipt.observed.totalTokens,2);
+
+  const delivery=setup({
+    routeModel:async()=>baseProposal,
+    complete:async()=>({receiptRef:'receipt-1'}),
+    deliver:async()=>{throw new Error('delivery unavailable');},
+  });
+  const deliveryResult=await executeAssignedStep(input,delivery.adapters);
+  assert.equal(deliveryResult.state,'HELD');
+  assert.equal(deliveryResult.reason,'OWNER_RESULT_NOT_RETRIEVABLE');
+  assert.equal(deliveryResult.resourceReceipt.observed.totalTokens,2);
+});
