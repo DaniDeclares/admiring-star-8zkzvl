@@ -346,6 +346,7 @@ begin
     return jsonb_build_object('accepted',false,'status','UNKNOWN','reason','RUNTIME_POLICY_UNAVAILABLE','runStatus',v_run.status,'retryAllowed',false);
   end if;
   v_mode := coalesce(v_policy.resource_governance_mode,'SHADOW');
+  v_receipt := coalesce(v_run.resource_usage_receipts,'{}'::jsonb) -> p_reservation_key;
   if v_receipt is null then
     return jsonb_build_object('accepted',false,'status','UNKNOWN','reason','RESERVATION_NOT_FOUND','retryAllowed',false);
   end if;

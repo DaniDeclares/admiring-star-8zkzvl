@@ -182,7 +182,10 @@ describe('aiExecutionGovernor', () => {
 });
 
   test('proves token overrun from a known lower bound when the other token metric is missing', () => {
-    const route = routeExecutionTask({ kind: 'EXTRACT', authorityResolved: true, scopeBounded: true, runtimePolicy: runtimePolicy({ token_budget: 1000 }) });
+    const route = routeExecutionTask({ kind: 'EXTRACT', authorityResolved: true, scopeBounded: true, runtimePolicy: runtimePolicy({
+      token_budget: 1000, max_model_calls: null, max_agent_turns: null, max_tool_calls: null,
+      max_retries: null, max_elapsed_seconds: null, cost_budget_usd: null,
+    }) });
     const over = evaluateResourceUsage({ route, usage: { inputTokens: 1001 } });
     expect(over).toEqual(expect.objectContaining({
       status: 'EXCEEDED', exceeded: ['totalTokens'], observed: expect.objectContaining({ totalTokens: 1001 }),
