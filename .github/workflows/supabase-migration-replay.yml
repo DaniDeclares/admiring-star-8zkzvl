@@ -116,17 +116,20 @@ jobs:
           clock_migration="20261017061526_owner_provider_work_clock_existing_ledger.sql"
           review_migration="20261030054901_20261028213000_owner_review_artifacts.sql"
           resource_migration="20261120213000_agent_runtime_resource_governor.sql"
+          resource_completion_migration="20261130134021_agent_resource_completion_attention.sql"
           soak_migration="20261125140112_reconcile_overnight_soak_services_total.sql"
           completion_attention_migration="20261130134021_agent_resource_completion_attention.sql"
           test -f "supabase/migrations/$clock_migration"
           test -f "supabase/migrations/$review_migration"
           test -f "supabase/migrations/$resource_migration"
+          test -f "supabase/migrations/$resource_completion_migration"
           test -f "supabase/migrations/$soak_migration"
           test -f "supabase/migrations/$completion_attention_migration"
           test -f "supabase/migrations/$completion_attention_migration"
           cp "supabase/migrations/$clock_migration" "$RUNNER_TEMP/$clock_migration"
           cp "supabase/migrations/$review_migration" "$RUNNER_TEMP/$review_migration"
           cp "supabase/migrations/$resource_migration" "$RUNNER_TEMP/$resource_migration"
+          cp "supabase/migrations/$resource_completion_migration" "$RUNNER_TEMP/$resource_completion_migration"
           cp "supabase/migrations/$soak_migration" "$RUNNER_TEMP/$soak_migration"
           cp "supabase/migrations/$completion_attention_migration" "$RUNNER_TEMP/$completion_attention_migration"
           python3 scripts/assemble_production_replay_workspace.py . "$RUNNER_TEMP/replay-migrations" --legacy-cutoff 20260930140500 --report assembly-report.json
@@ -147,8 +150,14 @@ jobs:
           test -f "$RUNNER_TEMP/$resource_migration"
           test ! -e "supabase/migrations/$resource_migration"
           cp "$RUNNER_TEMP/$resource_migration" "supabase/migrations/$resource_migration"
+          # Replay the resource-completion candidate after the original governor
+          # so the SQL regression exercises the exact replacement settlement and
+          # completion functions.
+          test -f "$RUNNER_TEMP/$resource_completion_migration"
+          test ! -e "supabase/migrations/$resource_completion_migration"
+          cp "$RUNNER_TEMP/$resource_completion_migration" "supabase/migrations/$resource_completion_migration"
           # Main's overnight-soak reconciliation is also outside the Production
-          # ledger lineage. Replay it after the governor candidate in this isolated
+          # ledger lineage. Replay it after the governor candidates in this isolated
           # workspace; never add it to the Production ledger or apply it remotely.
           test -f "$RUNNER_TEMP/$soak_migration"
           test ! -e "supabase/migrations/$soak_migration"
@@ -159,10 +168,11 @@ jobs:
           test -f "$RUNNER_TEMP/$completion_attention_migration"
           test ! -e "supabase/migrations/$completion_attention_migration"
           cp "$RUNNER_TEMP/$completion_attention_migration" "supabase/migrations/$completion_attention_migration"
-          echo "Hybrid replay plus clock, owner-review, resource-governor, overnight-soak and completion-attention candidates: $(ls supabase/migrations/*.sql | wc -l) files"
+          echo "Hybrid replay plus clock, owner-review, resource-governor, resource-completion and overnight-soak candidates: $(ls supabase/migrations/*.sql | wc -l) files"
           test -f "supabase/migrations/$clock_migration"
           test -f "supabase/migrations/$review_migration"
           test -f "supabase/migrations/$resource_migration"
+          test -f "supabase/migrations/$resource_completion_migration"
           test -f "supabase/migrations/$soak_migration"
 
       - name: Normalize provider staging guard formatting (replay workspace only)
