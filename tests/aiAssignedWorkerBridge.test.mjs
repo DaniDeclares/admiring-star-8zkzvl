@@ -379,11 +379,12 @@ test('ENFORCE holds before inference when the atomic dispatch-claim adapter is m
   let modelCalls=0;
   const h=setup({
     reserveResources:async()=>({authorized:true,status:'RESERVED'}),
+    recordResourceUsage:async()=>({persisted:true,accepted:true,status:'WITHIN_LIMITS'}),
     claimResourceDispatch:undefined,
     routeModel:async()=>{modelCalls++;return {workerId:'file-qa',step:'Inspect existing file'};},
   },{resource_governance_mode:'ENFORCE'});
   const result=await executeAssignedStep(input,h.adapters);
   assert.equal(result.state,'HELD');
-  assert.equal(result.reason,'RESOURCE_RESERVATION_UNAVAILABLE');
+  assert.equal(result.reason,'RESOURCE_DISPATCH_CLAIM_UNAVAILABLE');
   assert.equal(modelCalls,0);
 });
