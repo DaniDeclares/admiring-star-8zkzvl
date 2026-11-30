@@ -101,7 +101,9 @@ export async function executeAssignedStep(input, adapters) {
           reservation:resourceReservation,
           outcome:'INFERENCE_OUTCOME_UNKNOWN',
         });
-        persistenceStatus=durableResourceReceipt?.accepted===true?'CONFIRMED':'REJECTED';
+        persistenceStatus=durableResourceReceipt?.persisted===true
+          ? (durableResourceReceipt?.accepted===true?'CONFIRMED':'PERSISTED_UNVERIFIED')
+          : 'UNCONFIRMED';
       } catch {
         persistenceStatus='UNCONFIRMED';
       }
@@ -131,17 +133,23 @@ export async function executeAssignedStep(input, adapters) {
         usage:proposal.usage||{},
         reservation:resourceReservation,
       });
-      persistenceStatus=durableResourceReceipt?.accepted===true?'CONFIRMED':'REJECTED';
+      persistenceStatus=durableResourceReceipt?.persisted===true
+          ? (durableResourceReceipt?.accepted===true?'CONFIRMED':'PERSISTED_UNVERIFIED')
+          : 'UNCONFIRMED';
     } catch {
       persistenceStatus='UNCONFIRMED';
       if (resourceMode==='ENFORCE') {
         return {state:'HELD',reason:'RESOURCE_USAGE_RECEIPT_UNCONFIRMED',resourceReceipt:measuredResourceReceipt};
       }
     }
-    if (resourceMode==='ENFORCE' && durableResourceReceipt?.accepted!==true) {
+    if (resourceMode==='ENFORCE' && (durableResourceReceipt?.persisted!==true || durableResourceReceipt?.accepted!==true)) {
       return {
         state:'HELD',
-        reason:durableResourceReceipt?.status==='EXCEEDED'?'RESOURCE_LIMIT_EXCEEDED':'RESOURCE_USAGE_UNVERIFIED',
+        reason:durableResourceReceipt?.status==='EXCEEDED'
+          ? 'RESOURCE_LIMIT_EXCEEDED'
+          : durableResourceReceipt?.persisted===true
+            ? 'RESOURCE_USAGE_UNVERIFIED'
+            : 'RESOURCE_USAGE_RECEIPT_UNCONFIRMED',
         resourceReceipt:{...measuredResourceReceipt,persistenceStatus,durableReceipt:durableResourceReceipt},
       };
     }
