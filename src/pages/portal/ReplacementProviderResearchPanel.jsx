@@ -5,9 +5,11 @@ import {
   evaluateReplacementCandidate,
   buildComplianceTimeline,
   buildDraftReassignmentPacket,
+  readAllPages,
+  appointmentWindowKey,
+  appointmentsMatchSelectedJob,
 } from '../../lib/replacementProviderResearch.js';
 
-const CLOSED_JOB_STATES = new Set(['COMPLETED', 'CANCELLED', 'CLOSED']);
 const BUCKET_ORDER = [
   PROVIDER_RESEARCH_BUCKETS.POTENTIALLY_READY,
   PROVIDER_RESEARCH_BUCKETS.NEEDS_VERIFICATION,
@@ -122,17 +124,22 @@ function CandidateCard({ candidate, disposition, onDispositionChange }) {
   );
 }
 
-export default function ReplacementProviderResearchPanel() {
+export default function ReplacementProviderResearchPanel({
+  applications = [],
+  applicationEvidenceReady = false,
+  applicationRefreshVersion = 0,
+  onRefreshApplications,
+}) {
   const [jobs, setJobs] = useState([]);
   const [providers, setProviders] = useState([]);
-  const [applications, setApplications] = useState([]);
   const [organizations, setOrganizations] = useState([]);
   const [providerCapabilities, setProviderCapabilities] = useState([]);
-  const [applicationCapabilities, setApplicationCapabilities] = useState([]);
-  const [documents, setDocuments] = useState([]);
-  const [applicationEvents, setApplicationEvents] = useState([]);
   const [availability, setAvailability] = useState([]);
+  const applicationCapabilities = useMemo(() => applications.flatMap(app => app.capabilities || []), [applications]);
+  const documents = useMemo(() => applications.flatMap(app => app.documents || []), [applications]);
+  const applicationEvents = useMemo(() => applications.flatMap(app => app.events || []), [applications]);
   const [appointments, setAppointments] = useState([]);
+  const [appointmentsWindowKey, setAppointmentsWindowKey] = useState('');
   const [jobId, setJobId] = useState('');
   const [requiredCapabilityKey, setRequiredCapabilityKey] = useState('');
   const [dispositions, setDispositions] = useState({});
@@ -145,54 +152,42 @@ export default function ReplacementProviderResearchPanel() {
   const [error, setError] = useState('');
   const [refreshedAt, setRefreshedAt] = useState(null);
 
-  const load = async () => {
+  const load = async ({ refreshApplications = false } = {}) => {
     setLoading(true);
     setAppointmentsLoading(false);
     setAppointmentsError('');
+    setAppointmentsWindowKey('');
     setError('');
+    setDispositions({});
     setPacketVisible(false);
     try {
-      // All reads use the signed-in Supabase client. Existing staff RLS policies
-      // remain in force; no service-role key or privileged edge function is used.
-      const requests = await Promise.all([
-        supabase.from('dd_jobs')
+      if (refreshApplications && onRefreshApplications) await onRefreshApplications();
+      // Operational records use the signed-in Supabase client and existing RLS.
+      // Restricted application documents/events reuse the existing staff-gated
+      // provider-application-review function via the parent page; no new service
+      // role path is introduced here.
+      const [jobRows, providerRows, organizationRows, providerCapabilityRows, availabilityRows] = await Promise.all([
+        readAllPages(() => supabase.from('dd_jobs')
           .select('id,public_reference,job_title,job_status,scheduled_start,scheduled_end,location_address,scope_summary,division_slug,service_request_id,work_order_id')
-          .order('scheduled_start', { ascending: true }).limit(200),
-        supabase.from('dd_providers')
-          .select('id,org_id,provider_code,is_active,created_at,updated_at').limit(500),
-        supabase.from('dd_provider_organizations')
+          .not('job_status', 'in', '("completed","COMPLETED","cancelled","CANCELLED","closed","CLOSED")')
+          .order('scheduled_start', { ascending: true, nullsFirst: false }).order('id', { ascending: true })),
+        readAllPages(() => supabase.from('dd_providers')
+          .select('id,org_id,provider_code,is_active,created_at,updated_at').order('id', { ascending: true })),
+        readAllPages(() => supabase.from('dd_provider_organizations')
           .select('id,name,vendor_type,is_active,legal_name,compliance_status,insurance_expiry,agreement_status,agreement_effective_date,service_cluster,qualification_status,compliance_tier,updated_at')
-          .limit(500),
-        supabase.from('dd_provider_applications')
-          .select('id,provider_id,application_status,applicant_type,legal_name,dba_name,tax_form_status,insurance_status,identity_status,agreement_status,background_check_status,compliance_status,service_area,service_radius_miles,service_zip_codes,submitted_at,reviewed_at,updated_at')
-          .limit(500),
-        supabase.from('dd_provider_capabilities')
-          .select('provider_id,capability_key,service_line,is_authorized,service_id,created_at').limit(1500),
-        supabase.from('dd_provider_application_capabilities')
-          .select('id,application_id,capability_key,canonical_sku,capability_description,authorization_status,evidence_status,requirement_status,requires_license,updated_at')
-          .limit(2000),
-        supabase.from('dd_provider_application_documents')
-          .select('id,application_id,capability_id,document_type,verification_status,issuing_authority,jurisdiction,issue_date,expiration_date,uploaded_at,verified_at,version,expires_at')
-          .limit(2000),
-        supabase.from('dd_provider_application_events')
-          .select('id,application_id,event_type,from_status,to_status,created_at')
-          .order('created_at', { ascending: true }).limit(3000),
-        supabase.from('dd_provider_availability')
+          .order('id', { ascending: true })),
+        readAllPages(() => supabase.from('dd_provider_capabilities')
+          .select('provider_id,capability_key,service_line,is_authorized,service_id,created_at')
+          .order('provider_id', { ascending: true }).order('capability_key', { ascending: true }).order('created_at', { ascending: true })),
+        readAllPages(() => supabase.from('dd_provider_availability')
           .select('id,provider_id,weekday,start_time,end_time,timezone,is_active,updated_at')
-          .eq('is_active', true).limit(2000),
+          .eq('is_active', true).order('provider_id', { ascending: true }).order('weekday', { ascending: true }).order('id', { ascending: true })),
       ]);
-      const failed = requests.find(result => result.error);
-      if (failed) throw failed.error;
-      const [jobResult, providerResult, orgResult, applicationResult, providerCapabilityResult, appCapabilityResult, documentResult, eventResult, availabilityResult] = requests;
-      setJobs((jobResult.data || []).filter(job => !CLOSED_JOB_STATES.has(String(job.job_status || '').toUpperCase())));
-      setProviders(providerResult.data || []);
-      setOrganizations(orgResult.data || []);
-      setApplications(applicationResult.data || []);
-      setProviderCapabilities(providerCapabilityResult.data || []);
-      setApplicationCapabilities(appCapabilityResult.data || []);
-      setDocuments(documentResult.data || []);
-      setApplicationEvents(eventResult.data || []);
-      setAvailability(availabilityResult.data || []);
+      setJobs(jobRows);
+      setProviders(providerRows);
+      setOrganizations(organizationRows);
+      setProviderCapabilities(providerCapabilityRows);
+      setAvailability(availabilityRows);
       setAppointments([]);
       setLoaded(true);
       setRefreshSequence(value => value + 1);
@@ -201,11 +196,7 @@ export default function ReplacementProviderResearchPanel() {
       setJobs([]);
       setProviders([]);
       setOrganizations([]);
-      setApplications([]);
       setProviderCapabilities([]);
-      setApplicationCapabilities([]);
-      setDocuments([]);
-      setApplicationEvents([]);
       setAvailability([]);
       setAppointments([]);
       setLoaded(false);
@@ -215,42 +206,63 @@ export default function ReplacementProviderResearchPanel() {
     }
   };
 
+  // The panel's explicit refresh button owns subsequent reloads.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { load(); }, []);
 
   const selectedJob = jobs.find(job => job.id === jobId) || null;
 
   useEffect(() => {
+    setDispositions({});
+    setPacketVisible(false);
+  }, [applicationRefreshVersion]);
+
+  useEffect(() => {
     let active = true;
+    const windowKey = appointmentWindowKey(selectedJob);
     const loadAppointments = async () => {
       if (!selectedJob?.scheduled_start || !selectedJob?.scheduled_end) {
         setAppointments([]);
         setAppointmentsError('');
+        setAppointmentsWindowKey(windowKey);
         setAppointmentsLoading(false);
         return;
       }
+      setAppointments([]);
+      setAppointmentsWindowKey('');
       setAppointmentsLoading(true);
       setAppointmentsError('');
-      const { data, error: appointmentError } = await supabase.from('dd_job_appointments')
-        .select('id,job_id,provider_id,starts_at,ends_at,appointment_status,customer_confirmed_at,updated_at')
-        .lt('starts_at', selectedJob.scheduled_end)
-        .gt('ends_at', selectedJob.scheduled_start)
-        .limit(1000);
-      if (!active) return;
-      if (appointmentError) {
+      try {
+        const rows = await readAllPages(() => supabase.from('dd_job_appointments')
+          .select('id,job_id,provider_id,starts_at,ends_at,appointment_status,customer_confirmed_at,updated_at')
+          .lt('starts_at', selectedJob.scheduled_end)
+          .gt('ends_at', selectedJob.scheduled_start)
+          .order('starts_at', { ascending: true }).order('id', { ascending: true }));
+        if (!active) return;
+        setAppointments(rows);
+        setAppointmentsWindowKey(windowKey);
+      } catch (appointmentError) {
+        if (!active) return;
         setAppointments([]);
         setAppointmentsError(appointmentError.message || 'Appointment conflict records could not be read. Availability remains unverified.');
         setError(appointmentError.message || 'Appointment conflict records could not be read. Availability remains unverified.');
-      } else {
-        setAppointments(data || []);
+      } finally {
+        if (active) setAppointmentsLoading(false);
       }
-      setAppointmentsLoading(false);
     };
     loadAppointments();
     return () => { active = false; };
-  }, [selectedJob?.id, selectedJob?.scheduled_start, selectedJob?.scheduled_end, refreshSequence]);
+  }, [selectedJob, refreshSequence]);
+
+  const appointmentsReady = appointmentsMatchSelectedJob({
+    job: selectedJob,
+    loading: appointmentsLoading,
+    error: appointmentsError,
+    loadedWindowKey: appointmentsWindowKey,
+  });
 
   const candidates = useMemo(() => {
-    if (!selectedJob || !requiredCapabilityKey.trim() || appointmentsError) return [];
+    if (!selectedJob || !requiredCapabilityKey.trim() || appointmentsError || !appointmentsReady || !applicationEvidenceReady || !loaded) return [];
     const latestApplication = new Map();
     applications.forEach(app => {
       const prior = latestApplication.get(app.provider_id);
@@ -285,7 +297,7 @@ export default function ReplacementProviderResearchPanel() {
       });
       return candidate;
     }).filter(candidate => candidate.is_active);
-  }, [selectedJob, requiredCapabilityKey, providers, applications, organizations, providerCapabilities, applicationCapabilities, documents, applicationEvents, availability, appointments, appointmentsError]);
+  }, [selectedJob, requiredCapabilityKey, providers, applications, organizations, providerCapabilities, applicationCapabilities, documents, applicationEvents, availability, appointments, appointmentsError, appointmentsReady, applicationEvidenceReady, loaded]);
 
   const groupedCandidates = useMemo(() => {
     const groups = {};
@@ -324,7 +336,7 @@ export default function ReplacementProviderResearchPanel() {
           <h2 style={{ margin: '0 0 6px' }}>Replacement Provider Research</h2>
           <p style={{ margin: 0, maxWidth: 780, color: '#555' }}>Job-specific, gate-first research from DANI's existing Supabase/Postgres provider, application, credential and schedule records.</p>
         </div>
-        <button type="button" onClick={load} disabled={loading} style={{ padding: '9px 14px' }}>{loading ? 'Refreshing…' : 'Refresh records'}</button>
+        <button type="button" onClick={() => load({ refreshApplications: true })} disabled={loading} style={{ padding: '9px 14px' }}>{loading ? 'Refreshing…' : 'Refresh records'}</button>
       </header>
 
       <div role="note" style={{ margin: '16px 0', padding: 13, borderRadius: 9, background: '#f7eee8', color: '#6b1f2b', fontSize: 13 }}>
@@ -340,7 +352,7 @@ export default function ReplacementProviderResearchPanel() {
           </select>
         </label>
         <label style={{ display: 'grid', gap: 6, fontWeight: 700 }}>Required capability / service key
-          <input value={requiredCapabilityKey} onChange={event => { setRequiredCapabilityKey(event.target.value); setPacketVisible(false); }} placeholder="Enter exact capability key or canonical SKU" style={{ padding: 10, border: '1px solid #ccc', borderRadius: 8 }} />
+          <input value={requiredCapabilityKey} onChange={event => { setRequiredCapabilityKey(event.target.value); setDispositions({}); setPacketVisible(false); }} placeholder="Enter exact capability key or canonical SKU" style={{ padding: 10, border: '1px solid #ccc', borderRadius: 8 }} />
           <small style={{ color: '#666', fontWeight: 400 }}>Owner-entered from the job scope. The current work-package slot table is deliberately not read here because its grants include anonymous SELECT and authenticated write privileges without a row policy.</small>
         </label>
       </div>
@@ -359,12 +371,14 @@ export default function ReplacementProviderResearchPanel() {
         {selectedJob.scope_summary && <p style={{ fontSize: 13, margin: '8px 0 0' }}>{selectedJob.scope_summary}</p>}
       </div>}
 
-      {appointmentsLoading && <p>Checking overlapping appointment records…</p>}
+      {!applicationEvidenceReady && <p role="alert" style={{ color: '#8b1e1e' }}>Provider application, credential, and event evidence is unavailable through the existing staff review path. Candidate evaluation and packet preparation are withheld.</p>}
+      {appointmentsLoading && <p>Checking overlapping appointment records for the selected job window…</p>}
+      {selectedJob && requiredCapabilityKey.trim() && !appointmentsReady && !appointmentsLoading && !appointmentsError && <p>Waiting for appointment evidence matching the selected job window; candidate evaluation is withheld.</p>}
       {appointmentsError && <p role="alert" style={{ color: '#8b1e1e' }}>Appointment conflict records could not be read; candidate evaluation is withheld.</p>}
       {selectedJob && !requiredCapabilityKey.trim() && <p>Enter the exact required capability key before evaluating candidates.</p>}
-      {selectedJob && requiredCapabilityKey.trim() && !appointmentsLoading && !appointmentsError && !candidates.length && <p>No active provider records are available for this job/capability query.</p>}
+      {selectedJob && requiredCapabilityKey.trim() && loaded && applicationEvidenceReady && appointmentsReady && !appointmentsError && !candidates.length && <p>No active provider records are available for this job/capability query.</p>}
 
-      {selectedJob && requiredCapabilityKey.trim() && BUCKET_ORDER.map(bucket => (
+      {selectedJob && requiredCapabilityKey.trim() && loaded && applicationEvidenceReady && appointmentsReady && !appointmentsError && BUCKET_ORDER.map(bucket => (
         <section key={bucket} style={{ marginTop: 20 }}>
           <h3 style={{ marginBottom: 10 }}>{bucket} ({groupedCandidates[bucket].length})</h3>
           {bucket === PROVIDER_RESEARCH_BUCKETS.POTENTIALLY_READY && !groupedCandidates[bucket].length && (
@@ -378,7 +392,7 @@ export default function ReplacementProviderResearchPanel() {
 
       {selectedJob && candidates.length > 0 && (
         <div style={{ marginTop: 18, paddingTop: 16, borderTop: '1px solid #e8dfd3' }}>
-          <button type="button" onClick={() => setPacketVisible(true)} style={{ padding: '10px 14px' }}>Prepare read-only Draft Reassignment Packet</button>
+          <button type="button" onClick={() => setPacketVisible(true)} disabled={!loaded || !applicationEvidenceReady || !appointmentsReady || Boolean(appointmentsError) || appointmentsLoading || !candidates.length} style={{ padding: '10px 14px' }}>Prepare read-only Draft Reassignment Packet</button>
           {packetVisible && (
             <div style={{ marginTop: 12, padding: 14, border: '1px solid #d9c9b0', borderRadius: 10, background: '#fff' }}>
               <strong>DRAFT — no assignment or authorization created</strong>

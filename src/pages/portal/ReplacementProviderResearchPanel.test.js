@@ -3,6 +3,9 @@ import {
   evaluateReplacementCandidate,
   buildComplianceTimeline,
   buildDraftReassignmentPacket,
+  readAllPages,
+  appointmentWindowKey,
+  appointmentsMatchSelectedJob,
 } from '../../lib/replacementProviderResearch.js';
 import fs from 'fs';
 import path from 'path';
@@ -60,6 +63,31 @@ describe('replacement provider gate-first evaluation', () => {
     const result = evaluateReplacementCandidate({ job, provider: candidate, requiredCapabilityKey: 'HOUSE_CLEANING' });
     expect(result.bucket).toBe(PROVIDER_RESEARCH_BUCKETS.DOES_NOT_MEET);
     expect(result.hardBlockers.join(' ')).toMatch(/Insurance is expired/);
+  });
+
+  test('a superseded expired credential does not override the latest verified version', () => {
+    const candidate = provider({
+      applicationCapabilities: [{ id: 'cap-licensed', capability_key: 'ELECTRICAL', authorization_status: 'AUTHORIZED', evidence_status: 'VERIFIED', requirement_status: 'VERIFIED', requires_license: true }],
+      providerCapabilities: [{ capability_key: 'ELECTRICAL', is_authorized: true }],
+      documents: [
+        { id: 'license-old', capability_id: 'cap-licensed', document_type: 'LICENSE', version: 1, verification_status: 'EXPIRED', uploaded_at: '2025-01-01T00:00:00Z', verified_at: '2025-01-02T00:00:00Z', expiration_date: '2025-06-01' },
+        { id: 'license-current', capability_id: 'cap-licensed', document_type: 'LICENSE', version: 2, verification_status: 'VERIFIED', uploaded_at: '2026-11-01T00:00:00Z', verified_at: '2026-11-02T00:00:00Z', expiration_date: '2027-11-01' },
+      ],
+    });
+    const result = evaluateReplacementCandidate({ job, provider: candidate, requiredCapabilityKey: 'ELECTRICAL' });
+    expect(result.hardBlockers.join(' ')).not.toMatch(/credential is expired/);
+    expect(result.bucket).toBe(PROVIDER_RESEARCH_BUCKETS.NEEDS_VERIFICATION);
+  });
+
+  test('explicit insurance rejection remains a hard blocker even when current evidence conflicts with an expired organization date', () => {
+    const candidate = provider({
+      application: { ...provider().application, insurance_status: 'REJECTED' },
+      organization: { insurance_expiry: '2026-01-01' },
+      documents: [{ id: 'coi-current', document_type: 'COI', version: 2, verification_status: 'VERIFIED', uploaded_at: '2026-11-01T00:00:00Z', verified_at: '2026-11-02T00:00:00Z', expiration_date: '2027-11-01' }],
+    });
+    const result = evaluateReplacementCandidate({ job, provider: candidate, requiredCapabilityKey: 'HOUSE_CLEANING' });
+    expect(result.bucket).toBe(PROVIDER_RESEARCH_BUCKETS.DOES_NOT_MEET);
+    expect(result.hardBlockers.join(' ')).toMatch(/explicitly rejected\/expired/);
   });
 
   test('missing required license credential is a known mandatory failure', () => {
@@ -194,26 +222,59 @@ describe('provider compliance timeline and owner packet', () => {
   });
 });
 
+describe('appointment evidence and pagination guards', () => {
+  test('appointment evidence is not ready when it belongs to a previous job window', () => {
+    const firstJob = { ...job, id: 'job-1' };
+    const secondJob = { ...job, id: 'job-2' };
+    expect(appointmentsMatchSelectedJob({ job: secondJob, loading: false, error: '', loadedWindowKey: appointmentWindowKey(firstJob) })).toBe(false);
+    expect(appointmentsMatchSelectedJob({ job: secondJob, loading: false, error: '', loadedWindowKey: appointmentWindowKey(secondJob) })).toBe(true);
+    expect(appointmentsMatchSelectedJob({ job: secondJob, loading: true, error: '', loadedWindowKey: appointmentWindowKey(secondJob) })).toBe(false);
+  });
+
+  test('readAllPages retrieves every page instead of treating a capped result as complete', async () => {
+    const rows = Array.from({ length: 7 }, (_, index) => ({ id: index + 1 }));
+    const result = await readAllPages(() => ({
+      range: async (start, end) => ({ data: rows.slice(start, end + 1), error: null }),
+    }), 3);
+    expect(result).toEqual(rows);
+  });
+});
+
 describe('staff/RLS read boundary', () => {
   const root = path.resolve(__dirname, '../../..');
   const panel = fs.readFileSync(path.join(root, 'src/pages/portal/ReplacementProviderResearchPanel.jsx'), 'utf8');
   const page = fs.readFileSync(path.join(root, 'src/pages/portal/ProviderApprovalPage.jsx'), 'utf8');
 
-  test('panel remains behind the existing staff authentication gate', () => {
+  test('panel remains behind the existing staff authentication gate and receives the existing staff-reviewed application data', () => {
     expect(page).toMatch(/<RequireStaffAuth>\s*<ProviderApproval\s*\/>\s*<\/RequireStaffAuth>/);
-    expect(page).toContain('<ReplacementProviderResearchPanel />');
+    expect(page).toContain('<ReplacementProviderResearchPanel applications={applications}');
+    expect(page).toContain('applicationEvidenceReady={applicationEvidenceReady}');
+    expect(page).toContain("supabase.functions.invoke('provider-application-review'");
   });
 
-  test('panel uses only authenticated SELECT reads and fails closed on RLS errors', () => {
-    expect(panel).toContain('supabase.from(\'dd_provider_applications\')');
-    expect(panel).toContain('.select(');
-    expect(panel).toContain('if (failed) throw failed.error');
-    expect(panel).toContain('setProviders([])');
+  test('restricted document and event reads use the existing staff-gated review function, not direct browser queries', () => {
+    expect(panel).toContain('applicationEvidenceReady');
+    expect(panel).not.toContain("supabase.from('dd_provider_application_documents')");
+    expect(panel).not.toContain("supabase.from('dd_provider_application_events')");
+    expect(panel).not.toContain("supabase.from('dd_provider_applications')");
+    expect(panel).toContain('readAllPages');
+    expect(panel).toContain('appointmentsMatchSelectedJob');
     expect(panel).not.toMatch(/\.insert\s*\(|\.update\s*\(|\.upsert\s*\(|\.delete\s*\(/);
     expect(panel).not.toMatch(/SERVICE_ROLE|service_role|SUPABASE_SERVICE_ROLE_KEY/);
     expect(panel).not.toContain('dd_provider_assignment_readiness_v1');
     expect(panel).not.toContain('dd_work_package_provider_slots');
     expect(panel).not.toContain('dd_provider_compliance_items');
     expect(panel).not.toContain('dd_provider_performance');
+  });
+
+  test('the existing application-review list action is staff authenticated, paginated, and read-only', () => {
+    const edge = fs.readFileSync(path.join(root, 'supabase/functions/provider-application-review/index.ts'), 'utf8');
+    const listAction = edge.split('if(action==="list"){')[1].split('const applicationId=')[0];
+    expect(edge).toContain('const STAFF_ROLES');
+    expect(edge).toContain('admin.auth.getUser(token)');
+    expect(edge).toContain('if(!STAFF_ROLES.has(role))');
+    expect(listAction).toContain('dd_provider_application_events');
+    expect(listAction).toContain('readAllRows');
+    expect(listAction).not.toMatch(/\.insert\s*\(|\.update\s*\(|\.upsert\s*\(|\.delete\s*\(/);
   });
 });

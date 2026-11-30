@@ -21,6 +21,27 @@ const expiredBeforeJob = (value, jobStart) => {
   const parsed = time(value);
   return parsed !== null && parsed < jobStart;
 };
+export async function readAllPages(queryFactory, pageSize = 500) {
+  const rows = [];
+  for (let offset = 0; ; offset += pageSize) {
+    const { data, error } = await queryFactory().range(offset, offset + pageSize - 1);
+    if (error) throw error;
+    const page = data || [];
+    rows.push(...page);
+    if (page.length < pageSize) return rows;
+  }
+}
+
+export function appointmentWindowKey(job) {
+  if (!job?.id) return '';
+  return [job.id, job.scheduled_start || '', job.scheduled_end || ''].join('|');
+}
+
+export function appointmentsMatchSelectedJob({ job, loading, error, loadedWindowKey }) {
+  if (!job?.scheduled_start || !job?.scheduled_end) return true;
+  return !loading && !error && loadedWindowKey === appointmentWindowKey(job);
+}
+
 const sameCapability = (row, key) => {
   const wanted = String(key || '').trim().toLowerCase();
   return wanted && [row.capability_key, row.canonical_sku, row.service_line]
@@ -39,6 +60,22 @@ function currentDocument(doc, jobStart) {
     && verified !== null
     && (uploaded === null || verified >= uploaded)
     && !expiredBeforeJob(expiryValue, jobStart);
+}
+
+function latestVersionDocuments(documents) {
+  const latest = new Map();
+  documents.forEach(doc => {
+    const key = String(doc.document_type || 'DOCUMENT') + ':' + String(doc.capability_id || 'GENERAL');
+    const current = latest.get(key);
+    const version = Number(doc.version || 0);
+    const currentVersion = Number(current?.version || 0);
+    const uploaded = time(doc.uploaded_at) || 0;
+    const currentUploaded = time(current?.uploaded_at) || 0;
+    if (!current || version > currentVersion || (version === currentVersion && uploaded > currentUploaded)) {
+      latest.set(key, doc);
+    }
+  });
+  return [...latest.values()];
 }
 
 function capabilityEvidence(provider, docs, requiredKey, jobStart, hard, verify) {
@@ -68,7 +105,7 @@ function capabilityEvidence(provider, docs, requiredKey, jobStart, hard, verify)
 
     if (cap.requires_license === true) {
       const linked = docs.filter(doc => doc.capability_id === cap.id);
-      const credentialDocs = linked.filter(doc => /license|credential|certification|permit/i.test(doc.document_type || ''));
+      const credentialDocs = latestVersionDocuments(linked.filter(doc => /license|credential|certification|permit/i.test(doc.document_type || '')));
       if (!credentialDocs.length) {
         addUnique(hard, 'A required license/credential document is missing for this capability.');
       } else if (credentialDocs.some(doc => status(doc.verification_status) === 'EXPIRED' || expiredBeforeJob(doc.expiration_date || doc.expires_at, jobStart))) {
@@ -85,13 +122,17 @@ function insuranceEvidence(provider, docs, jobStart, hard, verify) {
   const org = provider.organization || {};
   const readinessExpiryValue = org.insurance_expiry || app.insurance_expiry;
   const readinessExpiry = time(readinessExpiryValue);
-  const insuranceDocs = docs.filter(doc => /insurance|coi|certificate.of.insurance/i.test(doc.document_type || ''));
+  const insuranceDocs = latestVersionDocuments(docs.filter(doc => /insurance|coi|certificate.of.insurance/i.test(doc.document_type || '')));
   const currentDocs = insuranceDocs.filter(doc => currentDocument(doc, jobStart));
   const expiredDocs = insuranceDocs.filter(doc =>
     status(doc.verification_status) === 'EXPIRED' || expiredBeforeJob(doc.expiration_date || doc.expires_at, jobStart)
   );
   const appStatus = status(app.insurance_status);
 
+  if (appStatus === 'REJECTED' || appStatus === 'EXPIRED') {
+    addUnique(hard, 'Insurance or provider compliance is explicitly rejected/expired.');
+    return;
+  }
   if (appStatus === 'NOT_REQUIRED') return;
   if (expiredBeforeJob(readinessExpiryValue, jobStart) || (expiredDocs.length && !currentDocs.length)) {
     if (currentDocs.length || (readinessExpiry === null && appStatus === 'VERIFIED')) {
@@ -99,10 +140,6 @@ function insuranceEvidence(provider, docs, jobStart, hard, verify) {
     } else {
       addUnique(hard, 'Insurance is expired before the scheduled job window.');
     }
-    return;
-  }
-  if (appStatus === 'REJECTED' || appStatus === 'EXPIRED') {
-    addUnique(hard, 'Insurance or provider compliance is explicitly rejected/expired.');
     return;
   }
   if (appStatus !== 'VERIFIED' || readinessExpiry === null || !currentDocs.length) {
