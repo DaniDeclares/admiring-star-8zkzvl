@@ -14,6 +14,7 @@ declare
   v_run_over uuid;
   v_run_unknown uuid;
   v_run_shadow uuid;
+  v_run_shadow_unsettled uuid;
   v_run_elapsed uuid;
   v_run_model_limit uuid;
   v_run_actual_over uuid;
@@ -306,6 +307,32 @@ begin
   if v_result->>'status' IS DISTINCT FROM 'COMPLETED' or v_result->>'resourceStatus' IS DISTINCT FROM 'EXCEEDED' then
     raise exception 'shadow completion must preserve the overrun status: %',v_result;
   end if;
+
+  -- SHADOW may complete with unsettled usage only as non-green and with an owner-attention handoff.
+  insert into public.dd_agent_run_control(correlation_id,agent_key,stage_key,runtime_policy_key,status,started_at,last_activity_at)
+  values(gen_random_uuid(),v_agent_shadow,v_stage_shadow,v_policy_shadow,'RUNNING',clock_timestamp(),clock_timestamp())
+  returning id into v_run_shadow_unsettled;
+  v_result := public.dd_reserve_governed_agent_model_call(v_run_shadow_unsettled,'shadow-unsettled-1',100,100,0.001,'TEST_PROVIDER','TEST_MODEL');
+  if (v_result->>'authorized')::boolean is not true then raise exception 'SHADOW unsettled reservation failed: %',v_result; end if;
+  v_dispatch := public.dd_claim_governed_agent_model_dispatch(v_run_shadow_unsettled,'shadow-unsettled-1');
+  if (v_dispatch->>'claimed')::boolean is not true then raise exception 'SHADOW unsettled dispatch claim failed: %',v_dispatch; end if;
+  v_result := public.dd_complete_governed_agent_run(
+    v_run_shadow_unsettled,'RESOURCE_GOVERNOR_SHADOW_UNSETTLED','{}'::jsonb,'RESOURCE_TEST','SHADOW_UNSETTLED',
+    '[]'::jsonb,1,0,0,null,null
+  );
+  if v_result->>'status' IS DISTINCT FROM 'COMPLETED' or v_result->>'resourceStatus' IS DISTINCT FROM 'PARTIAL' then
+    raise exception 'SHADOW may complete only with non-green PARTIAL status: %',v_result;
+  end if;
+  if not exists(
+    select 1 from public.dd_owner_attention_queue
+    where domain='AUTOMATION' and source_table='dd_agent_run_control'
+      and source_record_id=v_run_shadow_unsettled::text||':run-completion'
+      and reason='AGENT_RESOURCE_RUN_COMPLETED_NON_GREEN' and status='OPEN'
+  ) then raise exception 'non-green SHADOW completion requires owner-attention handoff'; end if;
+  v_result := public.dd_record_governed_agent_model_usage(v_run_shadow_unsettled,'shadow-unsettled-1',100,100,0.001,'test-provider-usage');
+  if (v_result->>'persisted')::boolean is not true then raise exception 'late settlement after SHADOW completion must persist: %',v_result; end if;
+  select status into v_status from public.dd_agent_run_control where id=v_run_shadow_unsettled;
+  if v_status IS DISTINCT FROM 'COMPLETED' then raise exception 'late settlement must not reopen a completed SHADOW run: %',v_status; end if;
 
   -- Wall-time is evaluated from the existing run timestamps and policy ceiling.
   insert into public.dd_agent_run_control(correlation_id,agent_key,stage_key,runtime_policy_key,status,started_at,last_activity_at)

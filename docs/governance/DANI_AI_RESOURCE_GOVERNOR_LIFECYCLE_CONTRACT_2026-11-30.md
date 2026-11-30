@@ -139,3 +139,7 @@ Passing these checks is evidence for that exact revision. It does not itself aut
 ## 8. Authorization and environment boundary
 
 The original contract commit was documentation-only; subsequent remediation commits changed the bridge, evaluator, SQL migration, tests, and governance documentation. The governor migration has now been applied to both Tester and Production with the repository version recorded exactly. No policy rows, credentials, or Production provider wiring were changed, and no policy was promoted to ENFORCE. Keep PR #722 draft until the fresh review and exact-head release evidence are complete. Production application deployment and merge remain gated on those checks.
+
+
+### SHADOW completion handoff detail
+A non-green SHADOW completion with unsettled reservations writes one idempotent run-level P1 handoff to the existing `dd_owner_attention_queue` (`source_record_id = run_id || ':run-completion'`). This supplements per-reservation reconciliation items and remains separate from the terminal run state.
