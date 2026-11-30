@@ -1,13 +1,15 @@
 # AI Efficiency & Resource Governor — Shadow Capability
 
-Date: 2026-11-20
-Status: Draft implementation; exact-head CI, adapter normalization, durable-receipt verification, independent review and owner approval remain required.
-Authority: Existing DANI Intent-to-Outcome Engine, AI Execution Governor, assigned-worker bridge, verified worker registry and release controls.
+Date: 2026-11-20 (implementation clarification updated 2026-11-30)
+Status: Draft implementation. Exact-head CI, independent review, real adapter verification, and owner approval remain required.
+Authority: Existing DANI Intent-to-Outcome Engine, AI Execution Governor, assigned-worker bridge, verified worker registry, existing runtime policy, and existing `dd_agent_run_control` record.
 
 ## Scope and non-duplication
-Extends `src/lib/aiExecutionGovernor.js` and `src/lib/aiAssignedWorkerBridge.js`. Does not create another agent, queue, scheduler, model registry, telemetry store, memory store, dashboard, integration, or source of truth. Tester and Production remain isolated; this change performs no database or deployment operation.
+
+Extends `src/lib/aiExecutionGovernor.js`, `src/lib/aiAssignedWorkerBridge.js`, and the existing governed-agent database runtime. Does not create another agent, queue, scheduler, model registry, telemetry store, memory store, dashboard, integration, or source of truth. Tester and Production remain isolated. This PR's migration is a candidate for disposable local replay only; it has not been applied remotely.
 
 ## Initial resource ceilings (shadow policy hypotheses)
+
 | Execution tier | Input tokens | Output tokens | Model calls | Wall time |
 |---|---:|---:|---:|---:|
 | Deterministic | 0 | 0 | 0 | 30 s |
@@ -15,40 +17,66 @@ Extends `src/lib/aiExecutionGovernor.js` and `src/lib/aiAssignedWorkerBridge.js`
 | General reasoning | 24,000 | 4,000 | 1 | 120 s |
 | Frontier review | 40,000 | 6,000 | 1 | 180 s |
 
-These are conservative starting hypotheses, not observed DANI usage distributions, vendor prices, model guarantees, or provider-enforced limits. Do not use them to forecast spend or rank vendors. Per-task overrides are accepted only for the known numeric resource fields and non-negative finite values. Cost is evaluated only when an authoritative task supplies `resourceLimits.costUsd`; no cost ceiling is invented.
+These are conservative starting hypotheses, not observed DANI usage distributions, vendor prices, model guarantees, or provider-enforced limits. Do not use them to forecast spend or rank vendors. Per-task overrides are accepted only for the known numeric resource fields and non-negative finite values. Cost is evaluated only when an authoritative task supplies `resourceLimits.costUsd`; no cost ceiling is invented. Runtime policy values remain authoritative.
 
 ## Measurement contract
-The existing `routeModel` adapter receives `resourceGovernance` with the tier limits, requested estimates, standardized field names, and explicit enforcement-boundary flags. When available, it must return normalized `usage` values:
+
+The existing `routeModel` adapter receives `resourceGovernance` with the resolved runtime-policy limits, requested estimates, standardized field names, and explicit enforcement-boundary flags. When available, it must return normalized `usage` values:
 - `inputTokens`: total input tokens billed/consumed for the model call(s)
 - `outputTokens`: total output tokens billed/consumed
 - `modelCalls`: number of model invocations attributable to this step
+- `toolCalls`: number of tool calls attributable to this step
+- `retries`: number of retries attributable to this step
 - `wallTimeMs`: elapsed inference time for this step
 - `costUsd`: provider-reported cost only when a trusted adapter can normalize it
 
 Missing measurements are `UNKNOWN` or `PARTIAL`, never zero and never `WITHIN_LIMITS`. Invalid values are `INVALID`. `WITHIN_LIMITS` is reported only when every configured measurement is present and valid. An overrun is `EXCEEDED`. Unknown, partial, or invalid usage is a measurement gap, not a pass.
 
-## Actual execution and enforcement boundary
-The current bridge calls `routeModel` before it can receive provider-reported usage. Therefore the present check is **POST_INFERENCE_PRE_CLAIM**: an observed overrun holds the assignment before claim and worker action, with no automatic retry. This does **not** prevent or cap the model call that already occurred; provider-side input/output/time caps are not proven or enforced by this patch. `preInferenceCapEnforced` is explicitly false.
+## Actual reservation, inference, and enforcement sequence
 
-Repository call-site inspection found no non-test caller of `executeAssignedStep` on this branch. The bridge is an integration seam, not proof of live Production execution. No production adapter implementation was found that demonstrates provider-usage normalization or honors provider-side caps. Consequently, this capability remains shadow/pre-action-gated and is not an active company-wide runtime governor.
+1. The bridge recovers the current assignment, approvals, sanitized context, verified workers, and the existing runtime policy. Unresolved policy holds before model inference.
+2. In `ENFORCE` mode, the bridge requires the existing runtime run ID, reservation key, and reservation/usage-record adapters. It calls the existing SQL reservation function before inference. The database locks the existing run-control row, checks the active policy, elapsed time, model-call count, token/cost estimates, and existing reservations, then records a reservation receipt and increments reserved counters. Missing estimates, invalid estimates, or exceeded estimates fail closed in `ENFORCE`.
+3. In `SHADOW` mode, reservation is optional when the existing run context and adapter are available. Missing or failed reservation does not convert unknown measurements into a pass or activate enforcement.
+4. Only after a successful required reservation does the bridge call the existing `routeModel` adapter. This is a **pre-inference reservation gate**, not a provider-side hard cap: the database can reject an estimate before dispatch, but it cannot itself constrain what a model provider consumes after the request is sent.
+5. After a successful model response, the bridge evaluates normalized usage and records actual usage against the reservation through the existing run-control SQL function before claim or worker action. The function locks the run row, rejects absent/invalid usage as unknown/invalid, replaces the estimate with actual usage, releases the settled reservation counters, and increments actual usage counters. In `ENFORCE`, missing/invalid usage pauses the run; an actual overrun breaks the circuit. No automatic retry is authorized.
+6. If `routeModel` throws or times out, the bridge now treats the inference outcome as **unknown**, not as proof that no model call occurred. If a reservation was confirmed, it attempts to record an unknown-usage receipt through the existing usage adapter. It does not release the reservation or retry the model call. If receipt persistence cannot be confirmed, the result is held as `RESOURCE_USAGE_RECEIPT_UNCONFIRMED`; otherwise it is held as `MODEL_INFERENCE_OUTCOME_UNKNOWN`. The reservation remains unsettled for reconciliation.
+7. Completion checks existing run counters and receipts. In `ENFORCE`, exceeded, unknown, partial, or unsettled usage cannot produce a green completion. The external-action gate additionally requires a completed run and a green resource status with no outstanding reservation counters.
 
-## Receipt and outcome handling
-The normalized `resourceReceipt` is passed to the existing `complete` and `deliver` adapters and returned with the verified result. This preserves the receipt at the current adapter boundary without adding a new store. Durable persistence is **not verified** until the real completion/delivery adapter is identified and shown to retain the field in the existing authoritative receipt. A test mock accepting the field is not persistence proof.
+## Failure, idempotency, and cleanup invariants
+
+- A reservation key is idempotent: a repeated key returns its existing receipt and does not create a second reservation.
+- The run-control row is locked during reservation and usage recording, serializing concurrent reservations/settlements for that run.
+- A usage receipt already marked `RECORDED` is not counted twice.
+- Unknown inference outcome is not equivalent to zero usage and is not evidence that inference never started.
+- A transport exception must not trigger an automatic retry or reservation release. The request may have reached the provider and incurred cost.
+- The current SQL does **not** expose a separate reservation-cancel/release function. Reservations are settled by confirmed usage recording. If the system later proves that inference was never dispatched, a narrowly authorized, idempotent cancellation path would be a separate reviewed change; do not simulate one by editing counters directly.
+- If actual usage exceeds the estimate, usage recording replaces the reservation with actual usage and the run is marked exceeded in `ENFORCE`. The run remains held/broken before claim or external action.
+- If usage persistence fails after inference, the run remains held. Do not repeat inference to recover a missing receipt.
+
+## Receipt persistence and integration proof
+
+The reservation and usage SQL functions durably write receipts and counters to the existing `dd_agent_run_control` row. This establishes the database persistence mechanism in the candidate migration; it does **not** establish that a live Production executor invokes `executeAssignedStep`, that a real provider adapter supplies trustworthy normalized usage, or that the existing completion/delivery adapters preserve the resource receipt in the owner-facing artifact. Those adapter and runtime integrations remain unverified until inspected and tested at their actual call sites.
+
+Repository call-site inspection on this branch found no non-test caller of `executeAssignedStep`. The bridge is an integration seam, not proof of live Production execution. No production adapter implementation has yet been demonstrated to normalize provider usage or honor provider-side hard caps. No policy row is authorized for promotion to `ENFORCE` by this PR.
 
 ## Operational controls and staged promotion
-1. Keep the mode `SHADOW`; do not enable provider enforcement or change resource ceilings based on unverified estimates.
+
+1. Keep existing policy rows in `SHADOW`; do not enable provider enforcement or change resource ceilings based on unverified estimates.
 2. On measured overrun, hold before claim/action, surface the receipt, and do not retry automatically.
-3. On missing/invalid usage, surface the measurement gap; do not label the run within limits or green.
+3. On missing/invalid usage or an inference exception, preserve the unknown state and hold; never label the run within limits or green.
 4. Preserve existing authorization, security, independent-review, release, and owner-approval gates.
-5. Promote only after the actual adapter supports normalized usage and hard limits, the existing receipt path durably stores the resource receipt, exact-head tests and independent review pass, and the owner approves the specific bounded enforcement scope.
+5. Promote only after the actual executor/provider adapter supports trustworthy normalized usage, bounded pre-inference estimates, reliable receipt persistence, exact-head tests and independent review pass, and the owner approves the specific bounded enforcement scope.
 
 ## Proof required
+
 1. Run existing and new governor tests and bridge behavioral tests at the exact branch head.
-2. Cover missing, partial, invalid, within-limit, overrun-before-claim, adapter failure, no-retry, and receipt propagation.
+2. Cover missing, partial, invalid, exact-limit, overrun-before-claim, adapter exception, unknown receipt persistence failure, idempotency, concurrent reservation, no-retry, and receipt propagation.
 3. Identify the real executor and model adapter; verify normalization and provider-side cap semantics from its implementation or provider response, not from model-generated text.
-4. Verify that the existing authoritative completion/delivery receipt persists resource measurements and remains owner-retrievable.
-5. Independently review policy values, security boundaries, and failure handling.
-6. Obtain owner approval before any staged enforcement, production wiring, merge, or deployment.
+4. Verify the existing authoritative completion/delivery path retains resource measurements and remains owner-retrievable.
+5. Independently review policy values, SQL security/privileges, locking, settlement, and failure handling.
+6. Reconcile this branch with current `main`, then run exact-head CI and migration replay.
+7. Obtain owner approval before any staged enforcement, Production wiring, merge, migration application, or deployment.
 
 ## Rollback
-Revert this PR's five-file change only. Existing routing, assignment, approval, and worker execution authorities remain unchanged.
+
+Revert this PR's resource-governance changes only. Existing routing, assignment, approval, and worker execution authorities remain unchanged. Do not alter existing runtime policy rows or manually rewrite reservation counters as a rollback shortcut.
