@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import RequireStaffAuth from '../../components/auth/RequireStaffAuth.jsx';
 import { supabase } from '../../lib/supabaseClient.js';
+import ReplacementProviderResearchPanel from './ReplacementProviderResearchPanel.jsx';
 
 function Gate({ label, ok }) {
   return <span style={{display:'inline-flex',alignItems:'center',gap:6,padding:'5px 9px',borderRadius:999,background:ok?'#edf8ef':'#fff4e5',color:ok?'#276b35':'#8a4b00',fontSize:12,fontWeight:700}}>{ok?'✓':'•'} {label}</span>;
@@ -123,6 +124,7 @@ function ProviderApproval() {
       <div><p style={{letterSpacing:2,fontSize:12,fontWeight:800,margin:0}}>DANI DECLARES · STAFF CONTROL</p><h1 style={{fontSize:38,margin:'8px 0'}}>Provider Approval & Activation</h1><p style={{maxWidth:760,color:'#555'}}>Review the provider's identity, compliance, agreement and selected canonical services. Approval is fail-closed: only a fully reviewed application can become dispatch-eligible.</p></div>
       <a href="/portal/operations" style={{padding:'10px 14px',border:'1px solid #ddd',borderRadius:10,textDecoration:'none',color:'inherit'}}>← Operations</a>
     </header>
+    <ReplacementProviderResearchPanel />
     {error && <div style={{padding:14,borderRadius:10,background:'#fff0f0',color:'#8b1e1e',marginBottom:16}}>{error}</div>}
     {message && <div style={{padding:14,borderRadius:10,background:'#edf8ef',color:'#276b35',marginBottom:16}}>✓ {message}</div>}
     <section style={{display:'grid',gridTemplateColumns:'360px 1fr',gap:20}}>
