@@ -10,6 +10,7 @@ declare
   v_stage_shadow text := 'test_resource_shadow_stage_' || replace(gen_random_uuid()::text,'-','');
   v_policy_shadow text := 'test_resource_shadow_policy_' || replace(gen_random_uuid()::text,'-','');
   v_run_ok uuid;
+  v_run_exact uuid;
   v_run_over uuid;
   v_run_unknown uuid;
   v_run_shadow uuid;
@@ -73,6 +74,12 @@ begin
   if (v_result->>'alreadyExists')::boolean is not true then raise exception 'reservation must be idempotent: %',v_result; end if;
   select reserved_input_tokens into v_reserved from public.dd_agent_run_control where id=v_run_ok;
   if v_reserved<>400 then raise exception 'duplicate reservation changed reserved token count: %',v_reserved; end if;
+  v_result := public.dd_reserve_governed_agent_model_call(v_run_ok,'call-ok-1',401,100,0.02,'TEST_PROVIDER','TEST_MODEL');
+  if (v_result->>'authorized')::boolean is not false or v_result->>'reason'<>'RESERVATION_KEY_PAYLOAD_MISMATCH' then
+    raise exception 'reservation key reuse with a different payload must fail closed: %',v_result;
+  end if;
+  select reserved_input_tokens into v_reserved from public.dd_agent_run_control where id=v_run_ok;
+  if v_reserved<>400 then raise exception 'mismatched reservation changed the original reservation: %',v_reserved; end if;
 
   v_result := public.dd_record_governed_agent_model_usage(v_run_ok,'call-ok-1',350,90,0.015,'test-provider-usage');
   if v_result->>'status'<>'WITHIN_LIMITS' then raise exception 'expected measured usage within limits: %',v_result; end if;
@@ -80,6 +87,20 @@ begin
   if (v_result->>'alreadyRecorded')::boolean is not true then raise exception 'usage recording must be idempotent: %',v_result; end if;
   select input_tokens+output_tokens into v_actual from public.dd_agent_run_control where id=v_run_ok;
   if v_actual<>440 then raise exception 'duplicate usage changed actual token count: %',v_actual; end if;
+
+
+  -- Exact token and cost limits are inclusive and must be accepted.
+  insert into public.dd_agent_run_control(correlation_id,agent_key,stage_key,runtime_policy_key,status,started_at,last_activity_at)
+  values(gen_random_uuid(),v_agent_enforce,v_stage_enforce,v_policy_enforce,'RUNNING',clock_timestamp(),clock_timestamp())
+  returning id into v_run_exact;
+  v_result := public.dd_reserve_governed_agent_model_call(v_run_exact,'call-exact-1',900,100,0.05,'TEST_PROVIDER','TEST_MODEL');
+  if (v_result->>'authorized')::boolean is not true or v_result->>'status'<>'RESERVED' then
+    raise exception 'exact token and cost budgets must be reservable: %',v_result;
+  end if;
+  v_result := public.dd_record_governed_agent_model_usage(v_run_exact,'call-exact-1',900,100,0.05,'test-provider-usage');
+  if (v_result->>'accepted')::boolean is not true or v_result->>'status'<>'WITHIN_LIMITS' then
+    raise exception 'actual usage exactly at token and cost limits must pass: %',v_result;
+  end if;
 
   -- A pre-inference token overrun trips the breaker and blocks the external-action path.
   insert into public.dd_agent_run_control(correlation_id,agent_key,stage_key,runtime_policy_key,status,started_at,last_activity_at)

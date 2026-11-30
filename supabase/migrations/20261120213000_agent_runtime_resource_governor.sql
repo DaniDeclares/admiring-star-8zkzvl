@@ -107,6 +107,20 @@ begin
   v_mode := coalesce(v_policy.resource_governance_mode,'SHADOW');
   if coalesce(v_run.resource_usage_receipts,'{}'::jsonb) ? p_reservation_key then
     v_receipt := v_run.resource_usage_receipts -> p_reservation_key;
+    if nullif(v_receipt->>'estimatedInputTokens','')::bigint is distinct from p_estimated_input_tokens
+       or nullif(v_receipt->>'estimatedOutputTokens','')::bigint is distinct from p_estimated_output_tokens
+       or nullif(v_receipt->>'estimatedCostUsd','')::numeric is distinct from p_estimated_cost_usd
+       or v_receipt->>'modelProvider' is distinct from p_model_provider
+       or v_receipt->>'modelName' is distinct from p_model_name then
+      return jsonb_build_object(
+        'authorized',false,
+        'alreadyExists',true,
+        'status','INVALID',
+        'reason','RESERVATION_KEY_PAYLOAD_MISMATCH',
+        'receipt',v_receipt,
+        'retryAllowed',false
+      );
+    end if;
     return jsonb_build_object(
       'authorized',(v_receipt->>'status')='RESERVED',
       'alreadyExists',true,
