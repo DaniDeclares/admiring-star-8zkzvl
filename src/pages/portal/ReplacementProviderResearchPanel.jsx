@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { supabase } from '../../lib/supabaseClient.js';
 
 const OPEN_JOB_STATES = new Set(['COMPLETED', 'CANCELLED', 'CLOSED']);
-const VERIFIED = new Set(['VERIFIED', 'NOT_REQUIRED']);
 
 function dateLabel(value) {
   if (!value) return 'Not recorded';
@@ -29,6 +28,7 @@ export default function ReplacementProviderResearchPanel() {
   const [jobs, setJobs] = useState([]);
   const [readiness, setReadiness] = useState([]);
   const [capabilities, setCapabilities] = useState([]);
+  const [applicationCapabilities, setApplicationCapabilities] = useState([]);
   const [documents, setDocuments] = useState([]);
   const [availability, setAvailability] = useState([]);
   const [performance, setPerformance] = useState([]);
@@ -46,16 +46,18 @@ export default function ReplacementProviderResearchPanel() {
         supabase.from('dd_jobs').select('id,public_reference,job_title,job_status,scheduled_start,scheduled_end,location_address,scope_summary,division_slug').order('scheduled_start', { ascending: true }).limit(150),
         supabase.from('dd_provider_assignment_readiness_v1').select('provider_id,provider_code,is_active,org_id,application_id,application_status,legal_name,dba_name,insurance_status,insurance_expiry,compliance_status,service_area,service_radius_miles,service_zip_codes,assignment_ready,canonical_next_blocker').limit(300),
         supabase.from('dd_provider_capabilities').select('provider_id,capability_key,service_line,is_authorized,service_id').limit(1000),
+        supabase.from('dd_provider_application_capabilities').select('application_id,capability_key,canonical_sku,capability_description,authorization_status,evidence_status,requirement_status,requires_license').limit(1500),
         supabase.from('dd_provider_application_documents').select('application_id,document_type,verification_status,expiration_date,expires_at,verified_at,uploaded_at').limit(1000),
         supabase.from('dd_provider_availability').select('provider_id,weekday,start_time,end_time,timezone,is_active').eq('is_active', true).limit(1000),
         supabase.from('dd_provider_performance').select('provider_id,jobs_completed,qa_pass_rate,on_time_rate,customer_rating,period_end,created_at').order('period_end', { ascending: false }).limit(500)
       ]);
       const failed = requests.find(result => result.error);
       if (failed) throw failed.error;
-      const [jobResult, readinessResult, capabilityResult, documentResult, availabilityResult, performanceResult] = requests;
+      const [jobResult, readinessResult, capabilityResult, applicationCapabilityResult, documentResult, availabilityResult, performanceResult] = requests;
       setJobs((jobResult.data || []).filter(job => !OPEN_JOB_STATES.has(String(job.job_status || '').toUpperCase())));
       setReadiness(readinessResult.data || []);
       setCapabilities(capabilityResult.data || []);
+      setApplicationCapabilities(applicationCapabilityResult.data || []);
       setDocuments(documentResult.data || []);
       setAvailability(availabilityResult.data || []);
       setPerformance(performanceResult.data || []);
@@ -75,9 +77,11 @@ export default function ReplacementProviderResearchPanel() {
     performance.forEach(row => { if (!latestPerformance.has(row.provider_id)) latestPerformance.set(row.provider_id, row); });
     return readiness.filter(provider => provider.is_active).map(provider => {
       const allCapabilities = capabilities.filter(cap => cap.provider_id === provider.provider_id && cap.is_authorized === true);
+      const appCapabilities = applicationCapabilities.filter(cap => cap.application_id === provider.application_id);
+      const verifiedCapabilities = appCapabilities.filter(cap => cap.authorization_status === 'AUTHORIZED' && cap.evidence_status === 'VERIFIED' && ['VERIFIED','NOT_REQUIRED'].includes(cap.requirement_status));
       const matchedCapabilities = query
-        ? allCapabilities.filter(cap => `${cap.capability_key || ''} ${cap.service_line || ''}`.toLowerCase().includes(query))
-        : allCapabilities;
+        ? verifiedCapabilities.filter(cap => `${cap.capability_key || ''} ${cap.capability_description || ''} ${cap.canonical_sku || ''}`.toLowerCase().includes(query))
+        : verifiedCapabilities;
       const appDocs = documents.filter(doc => doc.application_id === provider.application_id);
       const insuranceDocs = appDocs.filter(doc => /insurance|coi|certificate.of.insurance/i.test(doc.document_type || ''));
       const insuranceDocCurrent = insuranceDocs.some(doc => {
@@ -100,7 +104,7 @@ export default function ReplacementProviderResearchPanel() {
       };
     }).filter(provider => !query || provider.skillMatch)
       .sort((a,b) => Number(Boolean(b.assignment_ready)) - Number(Boolean(a.assignment_ready)));
-  }, [readiness, capabilities, documents, availability, performance, capabilityQuery]);
+  }, [readiness, capabilities, applicationCapabilities, documents, availability, performance, capabilityQuery]);
 
   return <section aria-label="Replacement provider research" style={{margin:'0 0 28px',padding:22,border:'1px solid #d9c9b0',borderRadius:14,background:'#fffdf8'}}>
     <div style={{display:'flex',justifyContent:'space-between',gap:16,alignItems:'flex-start',flexWrap:'wrap'}}>
@@ -148,8 +152,8 @@ export default function ReplacementProviderResearchPanel() {
           <span style={{fontSize:12,fontWeight:800,color:provider.assignment_ready?'#276b35':'#8a4b00'}}>{provider.assignment_ready?'DANI readiness: assignment-ready':'DANI readiness: not assignment-ready'}</span>
         </div>
         <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(180px,1fr))',gap:8,marginTop:12,fontSize:13}}>
-          <div><strong>Capability</strong><div>{provider.matchedCapabilities.length ? provider.matchedCapabilities.map(c=>c.capability_key || c.service_line).filter(Boolean).join(', ') : 'No authorized capability match shown'}</div></div>
-          <div><strong>Insurance</strong><div>{insuranceLabel(provider, provider.insuranceVerified)}</div><small>Expiry: {dateLabel(provider.insurance_expiry)}</small></div>
+          <div><strong>Capability</strong><div>{provider.matchedCapabilities.length ? provider.matchedCapabilities.map(c=>c.capability_key || c.capability_description || c.canonical_sku).filter(Boolean).join(', ') : 'No verified, authorized service capability match shown'}</div></div>
+          <div><strong>Verified service capabilities</strong><div>{provider.verifiedCapabilities.length} of {provider.appCapabilities.length} application capability record(s) pass authorization, evidence, and requirement gates</div><small>{provider.appCapabilities.length ? 'Service-specific evidence reviewed in the provider application' : 'No application capability evidence found'}</small></div>\n          <div><strong>Insurance</strong><div>{insuranceLabel(provider, provider.insuranceVerified)}</div><small>Expiry: {dateLabel(provider.insurance_expiry)}</small></div>
           <div><strong>Schedule record</strong><div>{provider.weeklySchedule.length ? `${provider.weeklySchedule.length} recurring slot(s) on file` : 'No active recurring schedule'}</div><small>Not proof of availability for this job</small></div>
           <div><strong>Service coverage</strong><div>{provider.service_zip_codes?.length ? provider.service_zip_codes.join(', ') : provider.service_area || 'Coverage not recorded'}</div><small>{provider.service_radius_miles ? `${provider.service_radius_miles} mile radius` : 'Radius not recorded'}</small></div>
           <div><strong>Performance history</strong><div>{p ? `${p.jobs_completed || 0} completed · QA ${p.qa_pass_rate == null ? '—' : Math.round(Number(p.qa_pass_rate)*100)+'%'} · On-time ${p.on_time_rate == null ? '—' : Math.round(Number(p.on_time_rate)*100)+'%'}` : 'No performance snapshot'}</div><small>{p ? `Observed through ${dateLabel(p.period_end)}` : 'No performance evidence found'}</small></div>
