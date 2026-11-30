@@ -277,3 +277,43 @@ test('resource receipt survives completion and delivery failures without retry',
   assert.equal(delivered.resourceReceipt.status,'UNKNOWN');
   assert.deepEqual(delivery.calls,['claim','execute','verify','complete']);
 });
+
+
+test('model adapter exception preserves an unknown usage receipt and never retries or releases the reservation',async()=>{
+  const events=[];
+  const h=setup({
+    reserveResources:async()=>{events.push('reserve');return {authorized:true,status:'RESERVED'};},
+    routeModel:async()=>{events.push('model');throw new Error('transport timed out after dispatch');},
+    recordResourceUsage:async(args)=>{
+      events.push('record');
+      assert.deepEqual(args.usage,{});
+      assert.equal(args.outcome,'INFERENCE_OUTCOME_UNKNOWN');
+      assert.equal(args.reservationKey,'model-call-1');
+      return {accepted:false,status:'UNKNOWN',reason:'RESOURCE_USAGE_UNKNOWN'};
+    },
+    claim:async()=>{events.push('claim');return {claimed:true,claimRef:'claim-1'};},
+  },{resource_governance_mode:'ENFORCE'});
+  const result=await executeAssignedStep(input,h.adapters);
+  assert.equal(result.state,'HELD');
+  assert.equal(result.reason,'MODEL_INFERENCE_OUTCOME_UNKNOWN');
+  assert.equal(result.resourceReceipt.status,'UNKNOWN');
+  assert.equal(result.resourceReceipt.persistenceStatus,'REJECTED');
+  assert.deepEqual(events,['reserve','model','record']);
+  assert.deepEqual(h.calls,[]);
+});
+
+test('model adapter exception holds when unknown usage persistence cannot be confirmed',async()=>{
+  const events=[];
+  const h=setup({
+    reserveResources:async()=>{events.push('reserve');return {authorized:true,status:'RESERVED'};},
+    routeModel:async()=>{events.push('model');throw new Error('unknown dispatch state');},
+    recordResourceUsage:async()=>{events.push('record');throw new Error('receipt store unavailable');},
+  },{resource_governance_mode:'ENFORCE'});
+  const result=await executeAssignedStep(input,h.adapters);
+  assert.equal(result.state,'HELD');
+  assert.equal(result.reason,'RESOURCE_USAGE_RECEIPT_UNCONFIRMED');
+  assert.equal(result.resourceReceipt.status,'UNKNOWN');
+  assert.equal(result.resourceReceipt.persistenceStatus,'UNCONFIRMED');
+  assert.deepEqual(events,['reserve','model','record']);
+  assert.deepEqual(h.calls,[]);
+});

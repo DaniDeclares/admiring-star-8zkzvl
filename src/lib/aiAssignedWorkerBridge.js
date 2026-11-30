@@ -76,13 +76,48 @@ export async function executeAssignedStep(input, adapters) {
 
   // In ENFORCE mode, the existing run-control reservation must be confirmed before
   // this inference call. The bridge itself never fabricates a reservation.
-  const proposal=await adapters.routeModel({
-    assignmentId:current.assignmentId,objective:current.objective,tier:route.tier,
-    context:pickup.sanitizedContext||null,contextEvidenceRefs:pickup.evidenceRefs,
-    modelApprovalRef:current.modelApprovalRef,workerIds:workers.map(w=>w.id),
-    resourceGovernance:executionRoute.resourceGovernance,
-    resourceReservation,
-  });
+  let proposal;
+  try {
+    proposal=await adapters.routeModel({
+      assignmentId:current.assignmentId,objective:current.objective,tier:route.tier,
+      context:pickup.sanitizedContext||null,contextEvidenceRefs:pickup.evidenceRefs,
+      modelApprovalRef:current.modelApprovalRef,workerIds:workers.map(w=>w.id),
+      resourceGovernance:executionRoute.resourceGovernance,
+      resourceReservation,
+    });
+  } catch {
+    // A rejected/timed-out adapter call does not prove inference never started.
+    // Preserve the reservation and record UNKNOWN usage; never release or retry
+    // a potentially billable call based only on a transport exception.
+    const unknownResourceReceipt=evaluateResourceUsage({route:executionRoute,usage:{}});
+    let durableResourceReceipt=null;
+    let persistenceStatus='NOT_CONFIGURED';
+    if (resourceReservation?.authorized===true && typeof adapters.recordResourceUsage==='function') {
+      try {
+        durableResourceReceipt=await adapters.recordResourceUsage({
+          runId:runtimeRunId,
+          reservationKey,
+          usage:{},
+          reservation:resourceReservation,
+          outcome:'INFERENCE_OUTCOME_UNKNOWN',
+        });
+        persistenceStatus=durableResourceReceipt?.accepted===true?'CONFIRMED':'REJECTED';
+      } catch {
+        persistenceStatus='UNCONFIRMED';
+      }
+    }
+    return {
+      state:'HELD',
+      reason:persistenceStatus==='UNCONFIRMED'?'RESOURCE_USAGE_RECEIPT_UNCONFIRMED':'MODEL_INFERENCE_OUTCOME_UNKNOWN',
+      resourceReceipt:{
+        ...unknownResourceReceipt,
+        persistenceStatus,
+        reservationKey:hasResourceContext?reservationKey:null,
+        durableReceipt:durableResourceReceipt,
+      },
+      resourceReservation,
+    };
+  }
   // Normalize provider usage and persist it through the existing run-control adapter
   // before claim/action. Missing metrics remain unknown; no automatic retry occurs.
   const measuredResourceReceipt=evaluateResourceUsage({route:executionRoute,usage:proposal.usage||{}});
