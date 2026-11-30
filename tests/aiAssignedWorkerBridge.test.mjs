@@ -388,3 +388,26 @@ test('ENFORCE holds before inference when the atomic dispatch-claim adapter is m
   assert.equal(result.reason,'RESOURCE_DISPATCH_CLAIM_UNAVAILABLE');
   assert.equal(modelCalls,0);
 });
+
+test('SHADOW does not redispatch an already-recorded reservation',async()=>{
+  let modelCalls=0;
+  const h=setup({
+    reserveResources:async()=>({authorized:false,alreadyExists:true,status:'RECORDED',reservationId:'reservation-1'}),
+    routeModel:async()=>{modelCalls++;return {workerId:'file-qa',step:'Inspect existing file'};},
+  });
+  const result=await executeAssignedStep(input,h.adapters);
+  assert.equal(result.state,'HELD');
+  assert.equal(result.reason,'RESOURCE_RESERVATION_REPLAY_NOT_DISPATCHABLE');
+  assert.equal(modelCalls,0);
+});
+test('SHADOW holds an invalid reservation instead of dispatching without a ledger record',async()=>{
+  let modelCalls=0;
+  const h=setup({
+    reserveResources:async()=>({authorized:false,status:'INVALID',reason:'RESOURCE_ESTIMATE_INVALID'}),
+    routeModel:async()=>{modelCalls++;return {workerId:'file-qa',step:'Inspect existing file'};},
+  });
+  const result=await executeAssignedStep(input,h.adapters);
+  assert.equal(result.state,'HELD');
+  assert.equal(result.reason,'RESOURCE_RESERVATION_INVALID');
+  assert.equal(modelCalls,0);
+});

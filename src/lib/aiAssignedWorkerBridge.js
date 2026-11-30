@@ -63,6 +63,12 @@ export async function executeAssignedStep(input, adapters) {
     } catch {
       if (resourceMode==='ENFORCE') return held('RESOURCE_RESERVATION_UNCONFIRMED');
     }
+    if (resourceReservation?.authorized!==true && resourceReservation?.status==='INVALID') {
+      return {state:'HELD',reason:'RESOURCE_RESERVATION_INVALID',resourceReservation};
+    }
+    if (resourceReservation?.authorized!==true && resourceReservation?.alreadyExists===true) {
+      return {state:'HELD',reason:'RESOURCE_RESERVATION_REPLAY_NOT_DISPATCHABLE',resourceReservation};
+    }
     if (resourceReservation?.authorized!==true && resourceMode==='ENFORCE') {
       return {state:'HELD',reason:'RESOURCE_RESERVATION_DENIED',resourceReservation};
     }

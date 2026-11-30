@@ -287,7 +287,8 @@ begin
   end if;
   v_claim_ref := gen_random_uuid()::text;
   v_receipt := v_receipt || jsonb_build_object(
-    'dispatchStatus','CLAIMED','dispatchClaimRef',v_claim_ref,'dispatchClaimedAt',clock_timestamp()
+    'dispatchStatus','CLAIMED','dispatchClaimRef',v_claim_ref,'dispatchClaimedAt',clock_timestamp(),
+    'reservationState','RECONCILIATION_REQUIRED','inferenceStatus','IN_FLIGHT'
   );
   update public.dd_agent_run_control
   set resource_usage_receipts=jsonb_set(coalesce(resource_usage_receipts,'{}'::jsonb),array[p_reservation_key],v_receipt,true),
@@ -402,6 +403,7 @@ begin
       'accepted',v_mode='SHADOW',
       'complete',false,
       'reservationState','RECONCILIATION_REQUIRED',
+      'inferenceStatus',case when p_usage_source='INFERENCE_OUTCOME_UNKNOWN' then 'UNKNOWN' else 'COMPLETED' end,
       'recordedAt',clock_timestamp()
     );
     update public.dd_agent_run_control
@@ -480,6 +482,7 @@ begin
     'accepted',not (v_mode='ENFORCE' and cardinality(v_exceeded)>0),
     'complete',true,
     'reservationState','SETTLED',
+    'inferenceStatus','COMPLETED',
     'recordedAt',clock_timestamp()
   );
 

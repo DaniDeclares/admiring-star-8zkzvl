@@ -26,7 +26,7 @@ This document records the behavior required to remediate the 17 actionable inlin
 ### 2.1 Reservation distinction
 
 - `RESERVED` is valid only when dispatch is proven not to have started, or while the reservation is awaiting the single-use dispatch decision and there is no evidence of invocation.
-- Once dispatch is claimed and provider invocation may have begun, a timeout, crash, interruption, or ambiguous result moves the reservation to `RECONCILIATION_REQUIRED`. The financial commitment remains locked.
+- Once dispatch is claimed, the atomic claim records `inferenceStatus=IN_FLIGHT` and moves the reservation to `RECONCILIATION_REQUIRED` before provider invocation. A timeout, crash, interruption, or ambiguous result therefore leaves the financial commitment locked rather than appearing unstarted.
 - `RELEASED` is permitted only with affirmative proof that dispatch did not start and the release operation is authorized, atomic, and idempotent. The inspected migration does not currently expose a dedicated cancellation/release function; do not emulate release by directly editing counters.
 - `SETTLED` means the complete financial exposure for the reservation has been reconciled into actual ledger usage and the reservation exposure has been retired. A partial receipt or a persisted-but-incomplete receipt does not, by itself, settle the reservation.
 - If some usage is confirmed but required measurements or remaining exposure are unresolved, persist the confirmed facts and keep the unresolved portion in `RECONCILIATION_REQUIRED`. Do not discard known usage to preserve a simpler state.

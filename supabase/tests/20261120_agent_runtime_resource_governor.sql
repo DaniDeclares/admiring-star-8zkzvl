@@ -22,6 +22,7 @@ declare
   v_run_missing_counts uuid;
   v_run_post_break uuid;
   v_dispatch jsonb;
+  v_receipt_state text;
   v_result jsonb;
   v_status text;
   v_reserved bigint;
@@ -79,6 +80,11 @@ begin
   if v_reserved IS DISTINCT FROM 400 then raise exception 'duplicate reservation changed reserved token count: %',v_reserved; end if;
   v_dispatch := public.dd_claim_governed_agent_model_dispatch(v_run_ok,'call-ok-1');
   if (v_dispatch->>'claimed')::boolean is not true then raise exception 'first dispatch claim must be granted: %',v_dispatch; end if;
+  select resource_usage_receipts->'call-ok-1'->>'reservationState'
+    into v_receipt_state from public.dd_agent_run_control where id=v_run_ok;
+  if v_receipt_state IS DISTINCT FROM 'RECONCILIATION_REQUIRED' then
+    raise exception 'dispatch claim must lock reservation exposure for reconciliation: %',v_receipt_state;
+  end if;
   v_result := public.dd_claim_governed_agent_model_dispatch(v_run_ok,'call-ok-1');
   if (v_result->>'claimed')::boolean is not false or (v_result->>'skipped')::boolean is not true then
     raise exception 'dispatch claim replay must be skipped: %',v_result;
