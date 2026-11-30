@@ -265,6 +265,10 @@ begin
   if (v_result->>'authorized')::boolean is not true or v_result->>'status' IS DISTINCT FROM 'EXCEEDED' then
     raise exception 'shadow overrun must be recorded without blocking inference: %',v_result;
   end if;
+  v_dispatch := public.dd_claim_governed_agent_model_dispatch(v_run_shadow,'call-shadow-1');
+  if (v_dispatch->>'claimed')::boolean is not true then
+    raise exception 'shadow non-green reservation must still receive a single-use dispatch claim: %',v_dispatch;
+  end if;
   v_result := public.dd_record_governed_agent_model_usage(v_run_shadow,'call-shadow-1',900,200,0.10,'test-provider-usage');
   if v_result->>'status' IS DISTINCT FROM 'EXCEEDED' or (v_result->>'accepted')::boolean is not true then
     raise exception 'shadow overrun must remain visible: %',v_result;
