@@ -230,6 +230,21 @@ begin
     raise exception 'zero counters without model-free proof must remain held: %',v_result;
   end if;
 
+  -- An explicit owner authorization plus non-empty proof permits a genuinely model-free run.
+  update public.dd_agent_run_control
+  set model_free_authorized=true,
+      model_free_authorization_ref='OWNER_APPROVED_MODEL_FREE_FIXTURE',
+      model_free_proof=jsonb_build_object('authorized_by','test-owner','reason','deterministic-no-model','evidence_ref','fixture:model-free')
+  where id=v_run_unknown;
+  v_result := public.dd_complete_governed_agent_run(
+    v_run_unknown,'RESOURCE_GOVERNOR_MODEL_FREE_PROOF','{}'::jsonb,'RESOURCE_TEST','MODEL_FREE_AUTHORIZED',
+    '[]'::jsonb,0,0,0,null,null
+  );
+  if v_result->>'status' IS DISTINCT FROM 'COMPLETED'
+     or v_result->>'resourceStatus' IS DISTINCT FROM 'WITHIN_LIMITS' then
+    raise exception 'affirmatively authorized model-free run should complete green: %',v_result;
+  end if;
+
   -- ENFORCE requires explicit tool-call and retry measurements when limits are configured.
   insert into public.dd_agent_run_control(correlation_id,agent_key,stage_key,runtime_policy_key,status,resource_usage_status,started_at,last_activity_at)
   values(gen_random_uuid(),v_agent_enforce,v_stage_enforce,v_policy_enforce,'RUNNING','WITHIN_LIMITS',clock_timestamp(),clock_timestamp())
