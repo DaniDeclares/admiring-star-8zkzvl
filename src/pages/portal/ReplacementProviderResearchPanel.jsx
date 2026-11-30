@@ -10,6 +10,15 @@ function dateLabel(value) {
   return Number.isNaN(date.getTime()) ? 'Date unavailable' : date.toLocaleString();
 }
 function gateLabel(ok, yes, no='Needs verification') { return ok ? yes : no; }
+function rateLabel(value) { if (value == null || value === '') return '—'; const n=Number(value); if (!Number.isFinite(n)) return '—'; return Math.round((n <= 1 ? n * 100 : n)) + '%'; }
+function insuranceLabel(provider, currentEvidence) {
+  const status=String(provider.insurance_status || '').toUpperCase();
+  if (status === 'NOT_REQUIRED') return 'Not required';
+  if (currentEvidence) return 'Verified with current expiry evidence';
+  if (provider.insurance_expiry && new Date(provider.insurance_expiry).getTime() < Date.now()) return 'Expired — do not treat as cleared';
+  if (status !== 'VERIFIED') return status || 'Status unknown';
+  return 'Verification / current expiry evidence incomplete';
+}
 
 /**
  * Staff-only, read-only replacement-provider research.
@@ -77,7 +86,7 @@ export default function ReplacementProviderResearchPanel() {
       });
       const insuranceExpiry = provider.insurance_expiry;
       const insuranceNotExpired = insuranceExpiry && new Date(insuranceExpiry).getTime() >= Date.now();
-      const insuranceVerified = VERIFIED.has(String(provider.insurance_status || '').toUpperCase()) && (insuranceDocCurrent || insuranceNotExpired);
+      const insuranceVerified = (String(provider.insurance_status || '').toUpperCase() === 'NOT_REQUIRED') || (String(provider.insurance_status || '').toUpperCase() === 'VERIFIED' && (insuranceDocCurrent || insuranceNotExpired));
       const weeklySchedule = availability.filter(slot => slot.provider_id === provider.provider_id);
       return {
         ...provider,
@@ -129,8 +138,9 @@ export default function ReplacementProviderResearchPanel() {
       <span><strong>{rows.filter(row=>row.assignment_ready).length}</strong> marked assignment-ready by DANI's readiness view</span>
       <span>Refreshed {dateLabel(refreshedAt)}</span>
     </div>}
-    {loaded && !rows.length && <p>No active provider records matched this capability filter.</p>}
-    {rows.map(provider => {
+    {loaded && !selectedJob && <p>Select an open job first. Candidate records are intentionally withheld until there is a specific job to research.</p>}
+    {loaded && selectedJob && !rows.length && <p>No active provider records matched this capability filter.</p>}
+    {selectedJob && rows.map(provider => {
       const p=provider.performance;
       return <article key={provider.provider_id} style={{padding:15,border:'1px solid #e8e0d7',borderRadius:10,marginBottom:10,background:'#fff'}}>
         <div style={{display:'flex',justifyContent:'space-between',gap:12,flexWrap:'wrap'}}>
@@ -139,7 +149,7 @@ export default function ReplacementProviderResearchPanel() {
         </div>
         <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(180px,1fr))',gap:8,marginTop:12,fontSize:13}}>
           <div><strong>Capability</strong><div>{provider.matchedCapabilities.length ? provider.matchedCapabilities.map(c=>c.capability_key || c.service_line).filter(Boolean).join(', ') : 'No authorized capability match shown'}</div></div>
-          <div><strong>Insurance</strong><div>{gateLabel(provider.insuranceVerified,'Verified with current expiry evidence',provider.insurance_status || 'Status unknown')}</div><small>Expiry: {dateLabel(provider.insurance_expiry)}</small></div>
+          <div><strong>Insurance</strong><div>{insuranceLabel(provider, provider.insuranceVerified)}</div><small>Expiry: {dateLabel(provider.insurance_expiry)}</small></div>
           <div><strong>Schedule record</strong><div>{provider.weeklySchedule.length ? `${provider.weeklySchedule.length} recurring slot(s) on file` : 'No active recurring schedule'}</div><small>Not proof of availability for this job</small></div>
           <div><strong>Service coverage</strong><div>{provider.service_zip_codes?.length ? provider.service_zip_codes.join(', ') : provider.service_area || 'Coverage not recorded'}</div><small>{provider.service_radius_miles ? `${provider.service_radius_miles} mile radius` : 'Radius not recorded'}</small></div>
           <div><strong>Performance history</strong><div>{p ? `${p.jobs_completed || 0} completed · QA ${p.qa_pass_rate == null ? '—' : Math.round(Number(p.qa_pass_rate)*100)+'%'} · On-time ${p.on_time_rate == null ? '—' : Math.round(Number(p.on_time_rate)*100)+'%'}` : 'No performance snapshot'}</div><small>{p ? `Observed through ${dateLabel(p.period_end)}` : 'No performance evidence found'}</small></div>
