@@ -202,10 +202,17 @@ begin
   if (v_result->>'authorized')::boolean is not true or v_result->>'status' IS DISTINCT FROM 'UNKNOWN' then
     raise exception 'SHADOW unknown usage estimate should remain a RESERVED dispatch candidate: %',v_result;
   end if;
+  -- Changing the live policy mode must not repin a run created under SHADOW.
+  update public.dd_agent_runtime_policy
+  set resource_governance_mode='ENFORCE'
+  where policy_key=v_policy_shadow;
   v_dispatch := public.dd_claim_governed_agent_model_dispatch(v_run_shadow_unknown,'shadow-unknown-reserved');
   if (v_dispatch->>'claimed')::boolean is not true then
-    raise exception 'SHADOW UNKNOWN measurement with RESERVED lifecycle must allow one dispatch: %',v_dispatch;
+    raise exception 'SHADOW run must dispatch under its pinned policy mode after a live policy edit: %',v_dispatch;
   end if;
+  update public.dd_agent_runtime_policy
+  set resource_governance_mode='SHADOW'
+  where policy_key=v_policy_shadow;
 
   -- RECONCILIATION_REQUIRED is not dispatchable even if a receipt claims UNCLAIMED.
   insert into public.dd_agent_run_control(correlation_id,agent_key,stage_key,runtime_policy_key,status,started_at,last_activity_at)
