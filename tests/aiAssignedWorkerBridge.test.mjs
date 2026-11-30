@@ -461,3 +461,45 @@ test('completion and delivery failures retain the computed resource receipt',asy
   assert.equal(deliveryResult.reason,'OWNER_RESULT_NOT_RETRIEVABLE');
   assert.equal(deliveryResult.resourceReceipt.observed.totalTokens,2);
 });
+
+
+test('SHADOW holds when a configured reservation adapter has an uncertain outcome',async()=>{
+  let modelCalls=0;
+  const h=setup({
+    reserveResources:async()=>{throw new Error('reservation response lost after possible commit');},
+    recordResourceUsage:async()=>({persisted:true,accepted:true,complete:true,status:'WITHIN_LIMITS'}),
+    routeModel:async()=>{modelCalls++;return {workerId:'file-qa',step:'Inspect existing file'};},
+  });
+  const result=await executeAssignedStep(input,h.adapters);
+  assert.equal(result.state,'HELD');
+  assert.equal(result.reason,'RESOURCE_RESERVATION_UNCONFIRMED');
+  assert.equal(result.resourceReceipt.reservationKey,'model-call-1');
+  assert.equal(result.resourceReceipt.persistenceStatus,'UNCONFIRMED');
+  assert.equal(modelCalls,0);
+});
+
+test('SHADOW holds a denied configured reservation rather than dispatching unreserved',async()=>{
+  let modelCalls=0;
+  const h=setup({
+    reserveResources:async()=>({authorized:false,status:'UNKNOWN',reason:'RUNTIME_POLICY_UNAVAILABLE'}),
+    recordResourceUsage:async()=>({persisted:true,accepted:true,complete:true,status:'WITHIN_LIMITS'}),
+    routeModel:async()=>{modelCalls++;return {workerId:'file-qa',step:'Inspect existing file'};},
+  });
+  const result=await executeAssignedStep(input,h.adapters);
+  assert.equal(result.state,'HELD');
+  assert.equal(result.reason,'RESOURCE_RESERVATION_DENIED');
+  assert.equal(modelCalls,0);
+});
+
+test('SHADOW does not create a reservation unless its settlement recorder exists',async()=>{
+  let modelCalls=0;
+  const h=setup({
+    reserveResources:async()=>({authorized:true,status:'RESERVED'}),
+    recordResourceUsage:undefined,
+    routeModel:async()=>{modelCalls++;return {workerId:'file-qa',step:'Inspect existing file'};},
+  });
+  const result=await executeAssignedStep(input,h.adapters);
+  assert.equal(result.state,'HELD');
+  assert.equal(result.reason,'RESOURCE_USAGE_RECORDER_UNAVAILABLE');
+  assert.equal(modelCalls,0);
+});

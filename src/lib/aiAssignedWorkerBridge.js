@@ -51,6 +51,15 @@ export async function executeAssignedStep(input, adapters) {
   let dispatchClaim=null;
   let executionRoute=route;
   if (hasResourceContext && typeof adapters.reserveResources==='function') {
+    // Once a reservation adapter is configured, its reservation and settlement
+    // path must be reliable in SHADOW as well as ENFORCE. A lost response may
+    // follow a committed reservation, so never infer that dispatch is safe.
+    if (typeof adapters.recordResourceUsage!=='function') {
+      return {state:'HELD',reason:'RESOURCE_USAGE_RECORDER_UNAVAILABLE',resourceReceipt:{
+        persisted:false,accepted:false,complete:false,status:'UNKNOWN',
+        persistenceStatus:'NOT_CONFIGURED',reservationKey,durableReceipt:null,
+      }};
+    }
     try {
       resourceReservation=await adapters.reserveResources({
         runId:runtimeRunId,
@@ -61,16 +70,23 @@ export async function executeAssignedStep(input, adapters) {
         estimatedCostUsd:route.resourceGovernance.requested.costUsd,
       });
     } catch {
-      if (resourceMode==='ENFORCE') return held('RESOURCE_RESERVATION_UNCONFIRMED');
+      return {state:'HELD',reason:'RESOURCE_RESERVATION_UNCONFIRMED',resourceReceipt:{
+        persisted:false,accepted:false,complete:false,status:'UNKNOWN',
+        persistenceStatus:'UNCONFIRMED',reservationKey,durableReceipt:null,
+      }};
     }
-    if (resourceReservation?.authorized!==true && resourceReservation?.status==='INVALID') {
-      return {state:'HELD',reason:'RESOURCE_RESERVATION_INVALID',resourceReservation};
-    }
-    if (resourceReservation?.authorized!==true && resourceReservation?.alreadyExists===true) {
-      return {state:'HELD',reason:'RESOURCE_RESERVATION_REPLAY_NOT_DISPATCHABLE',resourceReservation};
-    }
-    if (resourceReservation?.authorized!==true && resourceMode==='ENFORCE') {
-      return {state:'HELD',reason:'RESOURCE_RESERVATION_DENIED',resourceReservation};
+    if (resourceReservation?.authorized!==true) {
+      const reason=resourceReservation?.status==='INVALID'
+        ? 'RESOURCE_RESERVATION_INVALID'
+        : resourceReservation?.alreadyExists===true
+          ? 'RESOURCE_RESERVATION_REPLAY_NOT_DISPATCHABLE'
+          : 'RESOURCE_RESERVATION_DENIED';
+      return {state:'HELD',reason,resourceReservation,resourceReceipt:{
+        persisted:resourceReservation?.persisted===true,
+        accepted:false,complete:false,status:resourceReservation?.status||'UNKNOWN',
+        persistenceStatus:resourceReservation?.persisted===true?'PERSISTED_UNVERIFIED':'UNCONFIRMED',
+        reservationKey,durableReceipt:resourceReservation,
+      }};
     }
     if (resourceReservation?.authorized===true) {
       if (typeof adapters.claimResourceDispatch!=='function') {

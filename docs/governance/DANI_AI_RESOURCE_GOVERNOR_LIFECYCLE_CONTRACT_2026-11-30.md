@@ -11,7 +11,7 @@ Base: `649f0963079995173cb9fe014ac54ec1cbe43ce9`
 
 This contract separates five independently owned lifecycles. A state or fact in one lifecycle must not be inferred from, or silently mutate, another. The existing DANI run-control record and SQL governor remain the authoritative runtime and ledger authority; this specification does not introduce a second orchestrator, queue, scheduler, provider registry, or source of truth.
 
-This document records the behavior required to remediate the 19 actionable inline findings currently tracked on PR #722 (the original 17 findings plus two supplemental bridge findings) and five advisory architecture findings. Advisory items can overlap the code paths of inline findings; they remain separately tracked because they describe broader integration or lifecycle consequences.
+This document records the behavior required to remediate the 19 actionable inline findings currently tracked on PR #722 (the original 17 findings plus two supplemental bridge findings) and five advisory architecture findings. Advisory items can overlap the code paths of inline findings; they remain separately tracked because they describe broader integration or lifecycle consequences. When SHADOW has a configured reservation adapter, reservation, single-use dispatch claim, and usage-recorder availability remain mandatory before inference; SHADOW continuation applies to non-green measured usage after those prerequisites, not to an uncertain or denied reservation.
 
 ## 2. Five-layer model
 
