@@ -6,6 +6,12 @@ alter table public.dd_agent_run_control
 
 update public.dd_agent_run_control r
 set runtime_policy_snapshot = to_jsonb(p) || jsonb_build_object(
+  'policyKey',p.policy_key,
+  'mode',coalesce(p.resource_governance_mode,'SHADOW'),
+  'tokenBudget',p.token_budget,
+  'costBudgetUsd',p.cost_budget_usd,
+  'maxElapsedSeconds',p.max_elapsed_seconds,
+  'maxModelCalls',coalesce(p.max_model_calls,p.max_agent_turns),
   'snapshotCapturedAt',clock_timestamp(),'snapshotSource','legacy_backfill'
 )
 from public.dd_agent_runtime_policy p
@@ -25,7 +31,14 @@ begin
     new.runtime_policy_snapshot := '{}'::jsonb;
     return new;
   end if;
-  select to_jsonb(p) into v_snapshot
+  select to_jsonb(p) || jsonb_build_object(
+    'policyKey',p.policy_key,
+    'mode',coalesce(p.resource_governance_mode,'SHADOW'),
+    'tokenBudget',p.token_budget,
+    'costBudgetUsd',p.cost_budget_usd,
+    'maxElapsedSeconds',p.max_elapsed_seconds,
+    'maxModelCalls',coalesce(p.max_model_calls,p.max_agent_turns)
+  ) into v_snapshot
   from public.dd_agent_runtime_policy p
   where p.policy_key=new.runtime_policy_key and p.is_active=true;
   if not found then
@@ -55,7 +68,14 @@ begin
   if old.runtime_policy_key is null
      and old.runtime_policy_snapshot='{}'::jsonb
      and new.runtime_policy_key is not null then
-    select to_jsonb(p) into v_snapshot
+    select to_jsonb(p) || jsonb_build_object(
+      'policyKey',p.policy_key,
+      'mode',coalesce(p.resource_governance_mode,'SHADOW'),
+      'tokenBudget',p.token_budget,
+      'costBudgetUsd',p.cost_budget_usd,
+      'maxElapsedSeconds',p.max_elapsed_seconds,
+      'maxModelCalls',coalesce(p.max_model_calls,p.max_agent_turns)
+    ) into v_snapshot
     from public.dd_agent_runtime_policy p
     where p.policy_key=new.runtime_policy_key and p.is_active=true;
     if not found then raise exception 'RUNTIME_POLICY_NOT_ACTIVE'; end if;
