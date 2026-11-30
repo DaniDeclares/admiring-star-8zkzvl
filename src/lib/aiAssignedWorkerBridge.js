@@ -40,9 +40,11 @@ export async function executeAssignedStep(input, adapters) {
   const reservationKey=current.resourceReservationKey;
   const hasResourceContext=hasText(runtimeRunId)&&hasText(reservationKey);
   if (resourceMode==='ENFORCE' && (!hasResourceContext ||
-      typeof adapters.reserveResources!=='function' || typeof adapters.recordResourceUsage!=='function' ||
-      typeof adapters.claimResourceDispatch!=='function')) {
+      typeof adapters.reserveResources!=='function' || typeof adapters.recordResourceUsage!=='function')) {
     return held('RESOURCE_RESERVATION_UNAVAILABLE');
+  }
+  if (resourceMode==='ENFORCE' && typeof adapters.claimResourceDispatch!=='function') {
+    return held('RESOURCE_DISPATCH_CLAIM_UNAVAILABLE');
   }
 
   let resourceReservation=null;
