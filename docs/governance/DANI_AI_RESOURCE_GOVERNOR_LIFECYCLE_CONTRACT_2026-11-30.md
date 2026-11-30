@@ -11,7 +11,7 @@ Base: `649f0963079995173cb9fe014ac54ec1cbe43ce9`
 
 This contract separates five independently owned lifecycles. A state or fact in one lifecycle must not be inferred from, or silently mutate, another. The existing DANI run-control record and SQL governor remain the authoritative runtime and ledger authority; this specification does not introduce a second orchestrator, queue, scheduler, provider registry, or source of truth.
 
-This document records the behavior required to remediate the 17 actionable inline findings and five advisory architecture findings from CodeRabbit review `6112630670`. Advisory items can overlap the code paths of inline findings; they remain separately tracked because they describe broader integration or lifecycle consequences.
+This document records the behavior required to remediate the 19 actionable inline findings currently tracked on PR #722 (the original 17 findings plus two supplemental bridge findings) and five advisory architecture findings. Advisory items can overlap the code paths of inline findings; they remain separately tracked because they describe broader integration or lifecycle consequences.
 
 ## 2. Five-layer model
 
@@ -75,14 +75,15 @@ A replay returns the original persisted, accepted, and complete values. It must 
 - The migration stores cost in `numeric(12,6)`; reserve input accepts general `numeric`. Precision must be aligned or excess precision rejected before reservation.
 - The bridge reserves before calling `routeModel`, but the reservation adapter can return an existing authorized reservation; no exclusive dispatch claim is shown before provider invocation. Reservation replay is not a dispatch lock.
 - The bridge's inference exception path treats usage as unknown and attempts receipt persistence, but dispatch claim ownership and provider-start uncertainty must be tied to the durable reservation/attempt lifecycle.
+- The bridge must evaluate/persist available usage before rejecting malformed model proposals and return the same resource receipt on completion and delivery failures.
 - The governance document currently describes task-level cost overrides and some SHADOW hold behavior imprecisely; it must state that runtime policy supplies the authoritative cost ceiling and distinguish non-green SHADOW receipts from holds on inference exceptions.
 - Existing SQL tests contain nullable comparisons that can fail to assert required JSON fields when the extracted value is NULL. Use null-safe assertions such as `IS DISTINCT FROM`.
 
 These observations are source findings, not proof of a Production execution path. This contract does not claim that a real provider adapter or non-test caller has been found.
 
-## 6. Remediation mapping: all 17 inline findings + 5 advisory findings
+## 6. Remediation mapping: all 19 inline findings + 5 advisory findings
 
-The 22 entries below are tracked once each. Where an advisory finding overlaps an inline defect, the advisory item retains its broader integration scope and cross-references the inline item rather than duplicating the defect.
+The 24 entries below are tracked once each. Where an advisory finding overlaps an inline defect, the advisory item retains its broader integration scope and cross-references the inline item rather than duplicating the defect.
 
 | ID | Review source / finding | Primary lifecycle row(s) | Required remediation and proof |
 |---|---|---|---|
@@ -103,7 +104,9 @@ The 22 entries below are tracked once each. Where an advisory finding overlaps a
 | I-15 | Inline — denied reservation cannot become green | Run + Dispatch + Usage receipt | Require affirmative model-free authorization before zero-counter exemption; denied/missing-estimate run cannot become green. |
 | I-16 | Inline — null-safe SQL assertions | Verification for all five layers | Replace nullable comparisons with null-safe assertions; prove required JSON fields fail tests when absent. |
 | I-17 | Inline — isolate missing reservation adapter test | Dispatch + Reservation + bridge test | Separate reservation-adapter-missing and usage-recorder-missing cases; each test must supply the other adapter and prove its own guard. |
-| A-01 | Advisory — reservation replay vs provider duplicate dispatch | Reservation + Dispatch + Inference | Prove provider invocation is guarded by a durable single-use claim; replay reconciles existing claim, never re-dispatches. Cross-reference I-04 and I-17. |
+| I-18 | Supplemental inline — evaluate usage before rejecting malformed proposal | Inference attempt + Usage receipt | Persist and evaluate available provider usage before rejecting a proposal with missing worker/step fields; proven overruns retain the resource hold and receipt. |
+| I-19 | Supplemental inline — preserve receipt on completion/delivery failure | Usage receipt + Run | Every post-evaluation completion, execution, and delivery failure/hold returns the computed resource receipt so callers can reconcile measured usage and persistence state. |
+| A-01 | Advisory — reservation replay vs provider duplicate dispatch | Reservation + Dispatch + Inference | Prove provider invocation is guarded by a durable single-use claim; replay reconciles existing claim, never re-dispatches. Cross-reference I-04, I-17, and I-18. |
 | A-02 | Advisory — interrupted inference reconciliation owner | Reservation + Dispatch + Inference + Usage receipt | Write an idempotent P1 handoff to the existing `dd_owner_attention_queue`, keyed by run + reservation, for incomplete/uncertain usage. Preserve the reservation and prevent blind retry; SHADOW may complete only with non-green PARTIAL/UNKNOWN status and a late-settlement path; ENFORCE blocks completion until exposure is reconciled. |
 | A-03 | Advisory — late usage after policy retirement | Run + Reservation + Usage receipt | Permit settlement against pinned stored snapshot; policy retirement cannot mutate terminal run state. Cross-reference I-10, I-12, I-14. |
 | A-04 | Advisory — privileged SQL zero-counter bypass | Run + Dispatch + Usage receipt | Enforce model-free authorization and evidence at authoritative SQL boundary, not only in bridge; test privileged function path. Cross-reference I-13 and I-15. |
@@ -117,7 +120,7 @@ Implementation follows the lifecycle dependencies, not file order:
 2. **Track 2 — Immutable policy and terminal states:** I-10, I-14, A-03, A-05. Pin policy snapshots; preserve terminal states; define durable breaker return contract and safe late settlement.
 3. **Track 3 — Fail-closed completion evidence:** I-13, I-15, A-04. Remove missing-to-zero defaults and require affirmative model-free proof at SQL boundary.
 4. **Track 4 — Settlement correctness:** I-09, I-11, I-12. Preserve cost precision, replay accepted decision, and settle already-incurred usage after breaker without reopening the run.
-5. **Track 5 — Bridge failure handling:** I-05, I-06. Normalize null/partial/unknown inference outcomes and preserve reservation/receipt metadata through every failure result.
+5. **Track 5 — Bridge failure handling:** I-05, I-06, I-18, I-19. Normalize null/partial/unknown inference outcomes, evaluate usage before proposal rejection, and preserve reservation/receipt metadata through every execution, completion, and delivery failure result.
 6. **Track 6 — Measurement, documentation, and test contract:** I-01, I-02, I-03, I-07, I-08, I-16. Correct evaluator semantics, documentation, and null-safe regression assertions.
 
 ### Acceptance evidence for a future implementation revision
@@ -135,4 +138,4 @@ Passing these checks is evidence for that exact revision. It does not itself aut
 
 ## 8. Authorization and environment boundary
 
-This specification update is documentation-only. It does not alter runtime code, database migrations, policy rows, credentials, deployment configuration, Tester, or Production. Keep PR #722 draft until implementation and review evidence are complete. Merge, remote migration, deployment, Production wiring, and ENFORCE promotion remain separate release decisions requiring explicit authorization.
+The original contract commit was documentation-only; subsequent remediation commits changed the bridge, evaluator, SQL migration, tests, and governance documentation. The governor migration has now been applied to both Tester and Production with the repository version recorded exactly. No policy rows, credentials, or Production provider wiring were changed, and no policy was promoted to ENFORCE. Keep PR #722 draft until the fresh review and exact-head release evidence are complete. Production application deployment and merge remain gated on those checks.
