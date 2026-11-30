@@ -185,6 +185,11 @@ begin
   end if;
   select status into v_status from public.dd_agent_run_control where id=v_run_actual_unknown;
   if v_status IS DISTINCT FROM 'PAUSED' then raise exception 'missing actual usage did not pause run: %',v_status; end if;
+  if not exists(
+    select 1 from public.dd_owner_attention_queue
+    where domain='AUTOMATION' and source_table='dd_agent_run_control'
+      and source_record_id=v_run_actual_unknown::text||':call-actual-unknown-1' and status='OPEN'
+  ) then raise exception 'unknown provider usage must create an owner reconciliation handoff'; end if;
 
   -- A persisted UNKNOWN receipt is not permission to complete an ENFORCE run.
   -- The outstanding reservation remains visible even though no settled call is counted.

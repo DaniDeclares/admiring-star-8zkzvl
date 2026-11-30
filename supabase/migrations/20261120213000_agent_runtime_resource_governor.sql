@@ -411,6 +411,28 @@ begin
         breaker_reason=case when v_mode='ENFORCE' and v_run.status not in ('COMPLETED','CIRCUIT_BROKEN') then v_reason else breaker_reason end,
         last_activity_at=clock_timestamp()
     where id=p_run_id;
+
+    -- Reuse the existing owner-attention authority as the reconciliation handoff.
+    -- The run/reservation pair is the idempotency key; no parallel queue is created.
+    insert into public.dd_owner_attention_queue(
+      domain,source_table,source_record_id,reason,priority,status,recommended_action,metadata
+    )
+    select
+      'AUTOMATION','dd_agent_run_control',p_run_id::text||':'||p_reservation_key,
+      'AGENT_RESOURCE_USAGE_RECONCILIATION_REQUIRED','P1','OPEN',
+      'Reconcile this provider attempt against the pinned runtime policy and durable reservation. Do not retry inference or release the reservation until incurred usage is confirmed.',
+      jsonb_build_object(
+        'run_id',p_run_id,'reservation_key',p_reservation_key,
+        'runtime_policy_key',v_run.runtime_policy_key,'run_status',v_run.status,
+        'resource_status',v_resource_status,'missing',to_jsonb(v_missing),
+        'invalid',to_jsonb(v_invalid),'dispatch_claim_ref',v_receipt->>'dispatchClaimRef'
+      )
+    where not exists(
+      select 1 from public.dd_owner_attention_queue a
+      where a.domain='AUTOMATION' and a.source_table='dd_agent_run_control'
+        and a.source_record_id=p_run_id::text||':'||p_reservation_key and a.status='OPEN'
+    );
+
     return jsonb_build_object(
       'persisted',true,'accepted',v_mode='SHADOW','complete',false,'reservationState','RECONCILIATION_REQUIRED','status',v_resource_status,'reason',v_reason,
       'missing',to_jsonb(v_missing),'invalid',to_jsonb(v_invalid),'mode',v_mode,'retryAllowed',false
