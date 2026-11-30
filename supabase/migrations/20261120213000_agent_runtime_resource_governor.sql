@@ -268,7 +268,7 @@ begin
     return jsonb_build_object('accepted',false,'status','UNKNOWN','reason','RESERVATION_NOT_FOUND','retryAllowed',false);
   end if;
   if v_receipt->>'status'='RECORDED' then
-    return jsonb_build_object('accepted',true,'alreadyRecorded',true,'status',v_run.resource_usage_status,'retryAllowed',false);
+    return jsonb_build_object('persisted',true,'accepted',true,'alreadyRecorded',true,'status',v_run.resource_usage_status,'retryAllowed',false);
   end if;
   if v_run.reserved_model_calls<=0 then
     update public.dd_agent_run_control
@@ -309,7 +309,7 @@ begin
         last_activity_at=clock_timestamp()
     where id=p_run_id;
     return jsonb_build_object(
-      'accepted',v_mode='SHADOW','status',v_resource_status,'reason',v_reason,
+      'persisted',true,'accepted',v_mode='SHADOW','status',v_resource_status,'reason',v_reason,
       'missing',to_jsonb(v_missing),'invalid',to_jsonb(v_invalid),'mode',v_mode,'retryAllowed',false
     );
   end if;
@@ -373,7 +373,7 @@ begin
   where id=p_run_id;
 
   return jsonb_build_object(
-    'accepted',not (v_mode='ENFORCE' and cardinality(v_exceeded)>0),
+    'persisted',true,'accepted',not (v_mode='ENFORCE' and cardinality(v_exceeded)>0),
     'status',v_resource_status,'mode',v_mode,
     'exceeded',to_jsonb(v_exceeded),'retryAllowed',false
   );
@@ -472,7 +472,13 @@ begin
     return jsonb_build_object('status','CIRCUIT_BROKEN','authorized',false,'reason',v_resource_reason,'resourceStatus','EXCEEDED','exceeded',to_jsonb(v_resource_exceeded),'retryAllowed',false);
   end if;
 
-  if v_mode='ENFORCE' and v_run.model_calls_used>0 and v_resource_status<>'WITHIN_LIMITS' then
+  if v_mode='ENFORCE' and (
+       v_run.reserved_model_calls>0
+       or v_run.reserved_input_tokens>0
+       or v_run.reserved_output_tokens>0
+       or v_run.reserved_cost_usd>0
+       or v_resource_status in ('UNKNOWN','RESERVED','PARTIAL','INVALID')
+     ) then
     update public.dd_agent_run_control
     set status='PAUSED',resource_usage_status=v_resource_status,
         breaker_reason=coalesce(v_resource_reason,'RESOURCE_USAGE_UNVERIFIED'),
