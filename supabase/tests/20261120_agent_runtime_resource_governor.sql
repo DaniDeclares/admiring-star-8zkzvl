@@ -21,6 +21,9 @@ declare
   v_run_actual_unknown uuid;
   v_run_lower_bound uuid;
   v_run_equal_bound uuid;
+  v_run_snapshot uuid;
+  v_policy_snapshot text;
+  v_snapshot_max_model_calls integer;
   v_run_turn_limit uuid;
   v_run_missing_counts uuid;
   v_run_post_break uuid;
@@ -368,6 +371,64 @@ begin
   if (v_result->>'persisted')::boolean is not true then raise exception 'late settlement after SHADOW completion must persist: %',v_result; end if;
   select status into v_status from public.dd_agent_run_control where id=v_run_shadow_unsettled;
   if v_status IS DISTINCT FROM 'COMPLETED' then raise exception 'late settlement must not reopen a completed SHADOW run: %',v_status; end if;
+
+  -- A run's policy snapshot survives policy edits/retirement; new reservations still require the active row.
+  v_policy_snapshot := 'resource-governor-snapshot-'||replace(gen_random_uuid()::text,'-','');
+  insert into public.dd_agent_runtime_policy(
+    policy_key,agent_key,stage_key,risk_tier,max_agent_turns,max_tool_calls,max_retries,max_elapsed_seconds,
+    token_budget,cost_budget_usd,fallback_mode,require_human_approval,breaker_destination,is_active,
+    resource_governance_mode,max_model_calls,max_input_tokens,max_output_tokens
+  ) values(
+    v_policy_snapshot,v_agent_enforce,v_stage_enforce,'LOW',10,10,2,300,
+    5000,1.000000,'DETERMINISTIC_ONLY',false,'dd_owner_attention_queue',true,
+    'ENFORCE',2,4000,4000
+  );
+  insert into public.dd_agent_run_control(correlation_id,agent_key,stage_key,runtime_policy_key,status,started_at,last_activity_at)
+  values(gen_random_uuid(),v_agent_enforce,v_stage_enforce,v_policy_snapshot,'RUNNING',clock_timestamp(),clock_timestamp())
+  returning id into v_run_snapshot;
+  select (runtime_policy_snapshot->>'max_model_calls')::integer
+    into v_snapshot_max_model_calls from public.dd_agent_run_control where id=v_run_snapshot;
+  if v_snapshot_max_model_calls is distinct from 2 then
+    raise exception 'run must capture the initial policy ceiling snapshot: %',v_snapshot_max_model_calls;
+  end if;
+  update public.dd_agent_runtime_policy set max_model_calls=1,token_budget=1000 where policy_key=v_policy_snapshot;
+
+  v_result := public.dd_reserve_governed_agent_model_call(v_run_snapshot,'snapshot-call-1',100,100,0.001,'TEST_PROVIDER','TEST_MODEL');
+  if (v_result->>'authorized')::boolean is not true then raise exception 'snapshot first reservation failed: %',v_result; end if;
+  v_result := public.dd_reserve_governed_agent_model_call(v_run_snapshot,'snapshot-call-2',100,100,0.001,'TEST_PROVIDER','TEST_MODEL');
+  if (v_result->>'authorized')::boolean is not true then raise exception 'snapshot ceiling must remain two after policy row edit: %',v_result; end if;
+  v_dispatch := public.dd_claim_governed_agent_model_dispatch(v_run_snapshot,'snapshot-call-1');
+  if (v_dispatch->>'claimed')::boolean is not true then raise exception 'snapshot first dispatch claim failed: %',v_dispatch; end if;
+  v_dispatch := public.dd_claim_governed_agent_model_dispatch(v_run_snapshot,'snapshot-call-2');
+  if (v_dispatch->>'claimed')::boolean is not true then raise exception 'snapshot second dispatch claim failed: %',v_dispatch; end if;
+  update public.dd_agent_runtime_policy set is_active=false,max_model_calls=0,token_budget=1 where policy_key=v_policy_snapshot;
+
+  begin
+    update public.dd_agent_run_control set runtime_policy_key=v_policy_enforce where id=v_run_snapshot;
+    raise exception 'run policy repin unexpectedly succeeded';
+  exception when others then
+    if sqlerrm not like 'AGENT_RUN_POLICY_PINNED:%' then raise; end if;
+  end;
+  begin
+    update public.dd_agent_run_control set runtime_policy_snapshot='{}'::jsonb where id=v_run_snapshot;
+    raise exception 'run policy snapshot mutation unexpectedly succeeded';
+  exception when others then
+    if sqlerrm not like 'AGENT_RUN_POLICY_PINNED:%' then raise; end if;
+  end;
+
+  v_result := public.dd_reserve_governed_agent_model_call(v_run_snapshot,'snapshot-call-new',100,100,0.001,'TEST_PROVIDER','TEST_MODEL');
+  if (v_result->>'authorized')::boolean is true then raise exception 'retired policy must not authorize new reservations: %',v_result; end if;
+  v_result := public.dd_record_governed_agent_model_usage(v_run_snapshot,'snapshot-call-1',100,100,0.001,'test-provider-usage');
+  if (v_result->>'accepted')::boolean is not true then raise exception 'settlement must use original policy snapshot after edit/retirement: %',v_result; end if;
+  v_result := public.dd_record_governed_agent_model_usage(v_run_snapshot,'snapshot-call-2',100,100,0.001,'test-provider-usage');
+  if (v_result->>'accepted')::boolean is not true then raise exception 'late settlement must use original policy snapshot: %',v_result; end if;
+  v_result := public.dd_complete_governed_agent_run(
+    v_run_snapshot,'RESOURCE_GOVERNOR_POLICY_SNAPSHOT','{}'::jsonb,'RESOURCE_TEST','POLICY_SNAPSHOT',
+    '[]'::jsonb,1,0,0,null,null
+  );
+  if v_result->>'status' IS DISTINCT FROM 'COMPLETED' then
+    raise exception 'completion must use original policy snapshot after retirement: %',v_result;
+  end if;
 
   -- Wall-time is evaluated from the existing run timestamps and policy ceiling.
   insert into public.dd_agent_run_control(correlation_id,agent_key,stage_key,runtime_policy_key,status,started_at,last_activity_at)

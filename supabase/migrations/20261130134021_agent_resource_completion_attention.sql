@@ -1,5 +1,86 @@
--- Durable owner-attention handoff and lower-bound overrun handling for resource completion.
+-- Durable owner-attention handoff, SQL lower-bound enforcement, and immutable run policy snapshots.
 -- Extends the existing run-control/owner-attention authority; no parallel queue or scheduler.
+
+alter table public.dd_agent_run_control
+  add column if not exists runtime_policy_snapshot jsonb not null default '{}'::jsonb;
+
+update public.dd_agent_run_control r
+set runtime_policy_snapshot = to_jsonb(p) || jsonb_build_object(
+  'snapshotCapturedAt',clock_timestamp(),'snapshotSource','legacy_backfill'
+)
+from public.dd_agent_runtime_policy p
+where p.policy_key=r.runtime_policy_key
+  and coalesce(r.runtime_policy_snapshot,'{}'::jsonb)='{}'::jsonb;
+
+create or replace function public.dd_capture_agent_runtime_policy_snapshot()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $function$
+declare
+  v_snapshot jsonb;
+begin
+  if new.runtime_policy_key is null then
+    new.runtime_policy_snapshot := '{}'::jsonb;
+    return new;
+  end if;
+  select to_jsonb(p) into v_snapshot
+  from public.dd_agent_runtime_policy p
+  where p.policy_key=new.runtime_policy_key and p.is_active=true;
+  if not found then
+    raise exception 'RUNTIME_POLICY_NOT_ACTIVE: cannot create a run without an active policy';
+  end if;
+  new.runtime_policy_snapshot := v_snapshot || jsonb_build_object(
+    'snapshotCapturedAt',clock_timestamp(),'snapshotSource','run_insert'
+  );
+  return new;
+end
+$function$;
+
+drop trigger if exists dd_agent_run_capture_policy_snapshot on public.dd_agent_run_control;
+create trigger dd_agent_run_capture_policy_snapshot
+before insert on public.dd_agent_run_control
+for each row execute function public.dd_capture_agent_runtime_policy_snapshot();
+
+create or replace function public.dd_prevent_agent_run_policy_repin()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $function$
+declare
+  v_snapshot jsonb;
+begin
+  if old.runtime_policy_key is null
+     and old.runtime_policy_snapshot='{}'::jsonb
+     and new.runtime_policy_key is not null then
+    select to_jsonb(p) into v_snapshot
+    from public.dd_agent_runtime_policy p
+    where p.policy_key=new.runtime_policy_key and p.is_active=true;
+    if not found then raise exception 'RUNTIME_POLICY_NOT_ACTIVE'; end if;
+    new.runtime_policy_snapshot := v_snapshot || jsonb_build_object(
+      'snapshotCapturedAt',clock_timestamp(),'snapshotSource','legacy_pin'
+    );
+    return new;
+  end if;
+  if new.runtime_policy_key is distinct from old.runtime_policy_key
+     or new.runtime_policy_snapshot is distinct from old.runtime_policy_snapshot then
+    raise exception 'AGENT_RUN_POLICY_PINNED: runtime policy key and snapshot are immutable after run creation';
+  end if;
+  return new;
+end
+$function$;
+
+drop trigger if exists dd_agent_run_policy_pinned on public.dd_agent_run_control;
+create trigger dd_agent_run_policy_pinned
+before update on public.dd_agent_run_control
+for each row execute function public.dd_prevent_agent_run_policy_repin();
+
+revoke all on function public.dd_capture_agent_runtime_policy_snapshot() from public, anon, authenticated;
+revoke all on function public.dd_prevent_agent_run_policy_repin() from public, anon, authenticated;
+
+
 
 create or replace function public.dd_record_agent_resource_reconciliation_attention(
   p_run_id uuid,
@@ -46,6 +127,242 @@ begin
       and a.source_record_id=p_run_id::text||':run-completion' and a.status='OPEN'
   );
   return true;
+end
+$function$;
+
+create or replace function public.dd_reserve_governed_agent_model_call(
+  p_run_id uuid,
+  p_reservation_key text,
+  p_estimated_input_tokens bigint,
+  p_estimated_output_tokens bigint,
+  p_estimated_cost_usd numeric,
+  p_model_provider text default null,
+  p_model_name text default null
+) returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $function$
+declare
+  v_run public.dd_agent_run_control%rowtype;
+  v_policy public.dd_agent_runtime_policy%rowtype;
+  v_policy_active boolean;
+  v_receipt jsonb;
+  v_mode text;
+  v_max_model_calls integer;
+  v_elapsed_seconds integer;
+  v_missing text[] := '{}';
+  v_invalid text[] := '{}';
+  v_exceeded text[] := '{}';
+  v_resource_status text;
+  v_reason text;
+begin
+  if coalesce(btrim(p_reservation_key),'')='' or length(p_reservation_key)>180 then
+    return jsonb_build_object('authorized',false,'status','INVALID','reason','RESERVATION_KEY_REQUIRED','retryAllowed',false);
+  end if;
+  if p_estimated_cost_usd is not null and
+     (scale(trim_scale(p_estimated_cost_usd))>6 or p_estimated_cost_usd>999999.999999) then
+    return jsonb_build_object('authorized',false,'status','INVALID','reason','COST_PRECISION_UNSUPPORTED','retryAllowed',false);
+  end if;
+
+  select * into v_run
+  from public.dd_agent_run_control
+  where id=p_run_id
+  for update;
+  if not found then
+    return jsonb_build_object('authorized',false,'status','UNKNOWN','reason','RUN_NOT_FOUND','retryAllowed',false);
+  end if;
+  if v_run.status <> 'RUNNING' then
+    return jsonb_build_object('authorized',false,'status',v_run.resource_usage_status,'reason','RUN_NOT_RUNNING','runStatus',v_run.status,'retryAllowed',false);
+  end if;
+
+  select is_active into v_policy_active
+  from public.dd_agent_runtime_policy
+  where policy_key=v_run.runtime_policy_key;
+  if not found or v_policy_active is not true then
+    update public.dd_agent_run_control
+    set status='PAUSED',resource_usage_status='UNKNOWN',breaker_reason='RUNTIME_POLICY_UNAVAILABLE',last_activity_at=clock_timestamp()
+    where id=p_run_id;
+    return jsonb_build_object('authorized',false,'status','UNKNOWN','reason','RUNTIME_POLICY_UNAVAILABLE','retryAllowed',false);
+  end if;
+  if coalesce(v_run.runtime_policy_snapshot,'{}'::jsonb)='{}'::jsonb then
+    update public.dd_agent_run_control
+    set status='PAUSED',resource_usage_status='UNKNOWN',breaker_reason='RUNTIME_POLICY_SNAPSHOT_UNAVAILABLE',last_activity_at=clock_timestamp()
+    where id=p_run_id;
+    return jsonb_build_object('authorized',false,'status','UNKNOWN','reason','RUNTIME_POLICY_SNAPSHOT_UNAVAILABLE','retryAllowed',false);
+  end if;
+  v_policy := jsonb_populate_record(null::public.dd_agent_runtime_policy,v_run.runtime_policy_snapshot);
+
+  v_mode := coalesce(v_policy.resource_governance_mode,'SHADOW');
+  if coalesce(v_run.resource_usage_receipts,'{}'::jsonb) ? p_reservation_key then
+    v_receipt := v_run.resource_usage_receipts -> p_reservation_key;
+    if nullif(v_receipt->>'estimatedInputTokens','')::bigint is distinct from p_estimated_input_tokens
+       or nullif(v_receipt->>'estimatedOutputTokens','')::bigint is distinct from p_estimated_output_tokens
+       or nullif(v_receipt->>'estimatedCostUsd','')::numeric is distinct from p_estimated_cost_usd
+       or v_receipt->>'modelProvider' is distinct from p_model_provider
+       or v_receipt->>'modelName' is distinct from p_model_name then
+      return jsonb_build_object(
+        'authorized',false,
+        'alreadyExists',true,
+        'status','INVALID',
+        'reason','RESERVATION_KEY_PAYLOAD_MISMATCH',
+        'receipt',v_receipt,
+        'retryAllowed',false
+      );
+    end if;
+    return jsonb_build_object(
+      'authorized',(v_receipt->>'status')='RESERVED',
+      'alreadyExists',true,
+      'status',coalesce(v_receipt->>'status','UNKNOWN'),
+      'receipt',v_receipt,
+      'retryAllowed',false
+    );
+  end if;
+
+  if p_estimated_input_tokens is not null and p_estimated_input_tokens < 0 then v_invalid := array_append(v_invalid,'input_tokens'); end if;
+  if p_estimated_output_tokens is not null and p_estimated_output_tokens < 0 then v_invalid := array_append(v_invalid,'output_tokens'); end if;
+  if p_estimated_cost_usd is not null and p_estimated_cost_usd < 0 then v_invalid := array_append(v_invalid,'cost_usd'); end if;
+  if p_estimated_input_tokens is null then v_missing := array_append(v_missing,'input_tokens'); end if;
+  if p_estimated_output_tokens is null then v_missing := array_append(v_missing,'output_tokens'); end if;
+  if v_policy.cost_budget_usd is not null and p_estimated_cost_usd is null then
+    v_missing := array_append(v_missing,'cost_usd');
+  end if;
+
+  v_elapsed_seconds := greatest(0,floor(extract(epoch from clock_timestamp()-v_run.started_at))::integer);
+  v_max_model_calls := coalesce(v_policy.max_model_calls,v_policy.max_agent_turns);
+  if v_elapsed_seconds > v_policy.max_elapsed_seconds then v_exceeded := array_append(v_exceeded,'elapsed_seconds'); end if;
+  if v_run.model_calls_used + v_run.reserved_model_calls + 1 > v_max_model_calls then v_exceeded := array_append(v_exceeded,'model_calls'); end if;
+  if v_policy.token_budget is not null
+     and p_estimated_input_tokens is not null and p_estimated_output_tokens is not null
+     and v_run.input_tokens + v_run.output_tokens + v_run.reserved_input_tokens + v_run.reserved_output_tokens
+       + p_estimated_input_tokens + p_estimated_output_tokens > v_policy.token_budget then
+    v_exceeded := array_append(v_exceeded,'tokens');
+  end if;
+  if v_policy.cost_budget_usd is not null and p_estimated_cost_usd is not null
+     and v_run.actual_cost_usd + v_run.reserved_cost_usd + p_estimated_cost_usd > v_policy.cost_budget_usd then
+    v_exceeded := array_append(v_exceeded,'cost_usd');
+  end if;
+
+  if cardinality(v_invalid)>0 then
+    v_resource_status := 'INVALID';
+    v_reason := 'RESOURCE_ESTIMATE_INVALID';
+  elsif cardinality(v_exceeded)>0 then
+    v_resource_status := 'EXCEEDED';
+    v_reason := 'RESOURCE_BUDGET_EXCEEDED';
+  elsif cardinality(v_missing)>0 then
+    v_resource_status := 'UNKNOWN';
+    v_reason := 'RESOURCE_ESTIMATE_UNKNOWN';
+  else
+    v_resource_status := 'RESERVED';
+    v_reason := null;
+  end if;
+
+  if cardinality(v_invalid)>0 or (v_mode='ENFORCE' and (cardinality(v_exceeded)>0 or cardinality(v_missing)>0)) then
+    update public.dd_agent_run_control
+    set status=case when cardinality(v_exceeded)>0 then 'CIRCUIT_BROKEN' else 'PAUSED' end,
+        resource_usage_status=v_resource_status,
+        breaker_reason=v_reason,
+        last_activity_at=clock_timestamp(),
+        completed_at=case when cardinality(v_exceeded)>0 then clock_timestamp() else completed_at end
+    where id=p_run_id;
+    return jsonb_build_object(
+      'authorized',false,'status',v_resource_status,'reason',v_reason,
+      'missing',to_jsonb(v_missing),'invalid',to_jsonb(v_invalid),'exceeded',to_jsonb(v_exceeded),
+      'mode',v_mode,'retryAllowed',false
+    );
+  end if;
+
+  v_receipt := jsonb_build_object(
+    'status',v_resource_status,
+    'estimatedInputTokens',p_estimated_input_tokens,
+    'estimatedOutputTokens',p_estimated_output_tokens,
+    'estimatedCostUsd',p_estimated_cost_usd,
+    'modelProvider',p_model_provider,
+    'modelName',p_model_name,
+    'policySnapshot',v_run.runtime_policy_snapshot,
+    'reservationState','RESERVED',
+    'dispatchStatus','UNCLAIMED',
+    'createdAt',clock_timestamp()
+  );
+
+  update public.dd_agent_run_control
+  set reserved_model_calls=reserved_model_calls+1,
+      reserved_input_tokens=reserved_input_tokens+coalesce(p_estimated_input_tokens,0),
+      reserved_output_tokens=reserved_output_tokens+coalesce(p_estimated_output_tokens,0),
+      reserved_cost_usd=reserved_cost_usd+coalesce(p_estimated_cost_usd,0),
+      resource_usage_status=v_resource_status,
+      resource_usage_receipts=jsonb_set(coalesce(resource_usage_receipts,'{}'::jsonb),array[p_reservation_key],v_receipt,true),
+      last_activity_at=clock_timestamp()
+  where id=p_run_id;
+
+  return jsonb_build_object(
+    'authorized',true,'status',v_resource_status,'mode',v_mode,
+    'missing',to_jsonb(v_missing),'exceeded',to_jsonb(v_exceeded),
+    'reservationKey',p_reservation_key,'retryAllowed',false
+  );
+end
+$function$;
+
+
+create or replace function public.dd_claim_governed_agent_model_dispatch(
+  p_run_id uuid,
+  p_reservation_key text
+) returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $function$
+declare
+  v_run public.dd_agent_run_control%rowtype;
+  v_policy public.dd_agent_runtime_policy%rowtype;
+  v_receipt jsonb;
+  v_claim_ref text;
+begin
+  if coalesce(btrim(p_reservation_key),'')='' or length(p_reservation_key)>180 then
+    return jsonb_build_object('claimed',false,'status','INVALID','reason','RESERVATION_KEY_REQUIRED','retryAllowed',false);
+  end if;
+  select * into v_run from public.dd_agent_run_control where id=p_run_id for update;
+  if not found then
+    return jsonb_build_object('claimed',false,'status','UNKNOWN','reason','RUN_NOT_FOUND','retryAllowed',false);
+  end if;
+  if v_run.status <> 'RUNNING' then
+    return jsonb_build_object('claimed',false,'status',v_run.status,'reason','RUN_NOT_RUNNING','retryAllowed',false);
+  end if;
+  select * into v_policy
+  from public.dd_agent_runtime_policy
+  where policy_key=v_run.runtime_policy_key and is_active=true;
+  if not found then
+    update public.dd_agent_run_control
+    set status='PAUSED',resource_usage_status='UNKNOWN',
+        breaker_reason='RUNTIME_POLICY_UNAVAILABLE',last_activity_at=clock_timestamp()
+    where id=p_run_id;
+    return jsonb_build_object('claimed',false,'status','UNKNOWN','reason','RUNTIME_POLICY_UNAVAILABLE','retryAllowed',false);
+  end if;
+  v_receipt := coalesce(v_run.resource_usage_receipts,'{}'::jsonb) -> p_reservation_key;
+  if v_receipt is null then
+    return jsonb_build_object('claimed',false,'status','UNKNOWN','reason','RESERVATION_NOT_FOUND','retryAllowed',false);
+  end if;
+  if v_receipt->>'dispatchStatus'='CLAIMED' or nullif(v_receipt->>'dispatchClaimRef','') is not null then
+    return jsonb_build_object(
+      'claimed',false,'skipped',true,'status','SKIPPED',
+      'reason','RESOURCE_DISPATCH_ALREADY_CLAIMED',
+      'claimRef',v_receipt->>'dispatchClaimRef','retryAllowed',false
+    );
+  end if;
+  if coalesce(v_receipt->>'status','') not in ('RESERVED','UNKNOWN','EXCEEDED')
+     or (coalesce(v_policy.resource_governance_mode,'SHADOW')='ENFORCE' and v_receipt->>'status' <> 'RESERVED') then
+    return jsonb_build_object('claimed',false,'status','UNKNOWN','reason','RESERVATION_NOT_DISPATCHABLE','retryAllowed',false);
+  end if;
+  v_claim_ref := gen_random_uuid()::text;
+  v_receipt := v_receipt || jsonb_build_object(
+    'dispatchStatus','CLAIMED','dispatchClaimRef',v_claim_ref,'dispatchClaimedAt',clock_timestamp(),
+    'reservationState','RECONCILIATION_REQUIRED','inferenceStatus','IN_FLIGHT'
+  );
+  update public.dd_agent_run_control
+  set resource_usage_receipts=jsonb_set(coalesce(resource_usage_receipts,'{}'::jsonb),array[p_reservation_key],v_receipt,true),
+      last_activity_at=clock_timestamp()
+  where id=p_run_id;
+  return jsonb_build_object('claimed',true,'status','CLAIMED','claimRef',v_claim_ref,'retryAllowed',false);
 end
 $function$;
 
@@ -359,12 +676,12 @@ begin
   where stage_key=v_run.stage_key and is_active=true;
   if not found then raise exception 'STAGE_NOT_AUTHORIZED'; end if;
 
-  select * into v_policy from public.dd_agent_runtime_policy where policy_key=v_run.runtime_policy_key;
-  if not found then
+  if coalesce(v_run.runtime_policy_snapshot,'{}'::jsonb)='{}'::jsonb then
     update public.dd_agent_run_control set status='PAUSED',resource_usage_status='UNKNOWN',
-      breaker_reason='RUNTIME_POLICY_UNAVAILABLE',last_activity_at=clock_timestamp() where id=p_run_id;
-    return jsonb_build_object('status','PAUSED','authorized',false,'reason','RUNTIME_POLICY_UNAVAILABLE','retryAllowed',false);
+      breaker_reason='RUNTIME_POLICY_SNAPSHOT_UNAVAILABLE',last_activity_at=clock_timestamp() where id=p_run_id;
+    return jsonb_build_object('status','PAUSED','authorized',false,'reason','RUNTIME_POLICY_SNAPSHOT_UNAVAILABLE','retryAllowed',false);
   end if;
+  v_policy := jsonb_populate_record(null::public.dd_agent_runtime_policy,v_run.runtime_policy_snapshot);
   v_mode := coalesce(v_policy.resource_governance_mode,'SHADOW');
   v_elapsed_seconds := greatest(0,floor(extract(epoch from clock_timestamp()-v_run.started_at))::integer);
   v_max_model_calls := coalesce(v_policy.max_model_calls,v_policy.max_agent_turns);
@@ -536,5 +853,89 @@ begin
 end
 $function$;
 
+create or replace function public.dd_enqueue_governed_agent_external_action(
+  p_run_id uuid,
+  p_decision_snapshot_id uuid,
+  p_action_key text,
+  p_action_type text,
+  p_destination_system text,
+  p_authoritative_record_id text,
+  p_payload jsonb,
+  p_idempotency_key text,
+  p_max_attempts integer default 3
+) returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $function$
+declare
+  v_run public.dd_agent_run_control%rowtype;
+  v_snapshot public.dd_agent_decision_snapshots%rowtype;
+  v_auth public.dd_execution_authority_map%rowtype;
+  v_policy public.dd_agent_runtime_policy%rowtype;
+  v_id uuid;
+begin
+  select * into v_run from public.dd_agent_run_control where id=p_run_id;
+  if not found then raise exception 'RUN_NOT_FOUND'; end if;
+  if v_run.status <> 'COMPLETED' then raise exception 'RUN_NOT_COMPLETED'; end if;
+
+  select * into v_snapshot from public.dd_agent_decision_snapshots
+  where id=p_decision_snapshot_id
+    and correlation_id=v_run.correlation_id
+    and agent_key=v_run.agent_key
+    and stage_key=v_run.stage_key;
+  if not found then raise exception 'DECISION_SNAPSHOT_NOT_BOUND_TO_RUN'; end if;
+
+  select * into v_auth from public.dd_execution_authority_map
+  where stage_key=v_run.stage_key and is_active=true;
+  if not found then raise exception 'STAGE_NOT_AUTHORIZED'; end if;
+
+  if coalesce(v_run.runtime_policy_snapshot,'{}'::jsonb)='{}'::jsonb then
+    raise exception 'RUNTIME_POLICY_SNAPSHOT_UNAVAILABLE';
+  end if;
+  v_policy := jsonb_populate_record(null::public.dd_agent_runtime_policy,v_run.runtime_policy_snapshot);
+  if coalesce(v_policy.resource_governance_mode,'SHADOW')='ENFORCE'
+     and (v_run.resource_usage_status <> 'WITHIN_LIMITS'
+       or v_run.reserved_model_calls>0
+       or v_run.reserved_input_tokens>0
+       or v_run.reserved_output_tokens>0
+       or v_run.reserved_cost_usd>0) then
+    raise exception 'RESOURCE_GOVERNANCE_NOT_GREEN';
+  end if;
+
+  if not (coalesce(v_auth.execute_authority,'[]'::jsonb) ? v_run.agent_key) then
+    raise exception 'AGENT_NOT_EXECUTION_AUTHORITY';
+  end if;
+
+  if coalesce(p_idempotency_key,'')='' then raise exception 'IDEMPOTENCY_KEY_REQUIRED'; end if;
+
+  insert into public.dd_external_action_outbox(
+    correlation_id,runtime_run_id,decision_snapshot_id,action_key,action_type,
+    destination_system,authoritative_table,authoritative_record_id,payload,payload_hash,
+    idempotency_key,max_attempts
+  ) values (
+    v_run.correlation_id,v_run.id,v_snapshot.id,p_action_key,p_action_type,
+    p_destination_system,v_auth.authoritative_table,p_authoritative_record_id,
+    coalesce(p_payload,'{}'::jsonb),md5(coalesce(p_payload,'{}'::jsonb)::text),
+    p_idempotency_key,p_max_attempts
+  )
+  on conflict(idempotency_key) do update
+    set updated_at=public.dd_external_action_outbox.updated_at
+  returning id into v_id;
+
+  return v_id;
+end
+$function$;
+
 revoke all on function public.dd_record_agent_resource_reconciliation_attention(uuid,text,text,jsonb) from public, anon, authenticated;
 grant execute on function public.dd_record_agent_resource_reconciliation_attention(uuid,text,text,jsonb) to service_role;
+
+revoke all on function public.dd_reserve_governed_agent_model_call(uuid,text,bigint,bigint,numeric,text,text) from public, anon, authenticated;
+revoke all on function public.dd_record_governed_agent_model_usage(uuid,text,bigint,bigint,numeric,text) from public, anon, authenticated;
+revoke all on function public.dd_complete_governed_agent_run(uuid,text,jsonb,text,text,jsonb,integer,integer,integer,text,text) from public, anon, authenticated;
+revoke all on function public.dd_enqueue_governed_agent_external_action(uuid,uuid,text,text,text,text,jsonb,text,integer) from public, anon, authenticated;
+
+grant execute on function public.dd_reserve_governed_agent_model_call(uuid,text,bigint,bigint,numeric,text,text) to service_role;
+grant execute on function public.dd_record_governed_agent_model_usage(uuid,text,bigint,bigint,numeric,text) to service_role;
+grant execute on function public.dd_complete_governed_agent_run(uuid,text,jsonb,text,text,jsonb,integer,integer,integer,text,text) to service_role;
+grant execute on function public.dd_enqueue_governed_agent_external_action(uuid,uuid,text,text,text,text,jsonb,text,integer) to service_role;
