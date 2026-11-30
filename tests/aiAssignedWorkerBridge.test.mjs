@@ -393,6 +393,7 @@ test('SHADOW does not redispatch an already-recorded reservation',async()=>{
   let modelCalls=0;
   const h=setup({
     reserveResources:async()=>({authorized:false,alreadyExists:true,status:'RECORDED',reservationId:'reservation-1'}),
+    recordResourceUsage:async()=>({persisted:true,accepted:true,status:'WITHIN_LIMITS'}),
     routeModel:async()=>{modelCalls++;return {workerId:'file-qa',step:'Inspect existing file'};},
   });
   const result=await executeAssignedStep(input,h.adapters);
@@ -404,6 +405,7 @@ test('SHADOW holds an invalid reservation instead of dispatching without a ledge
   let modelCalls=0;
   const h=setup({
     reserveResources:async()=>({authorized:false,status:'INVALID',reason:'RESOURCE_ESTIMATE_INVALID'}),
+    recordResourceUsage:async()=>({persisted:true,accepted:true,status:'WITHIN_LIMITS'}),
     routeModel:async()=>{modelCalls++;return {workerId:'file-qa',step:'Inspect existing file'};},
   });
   const result=await executeAssignedStep(input,h.adapters);

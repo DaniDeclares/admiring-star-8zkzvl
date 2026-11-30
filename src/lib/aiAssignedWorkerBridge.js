@@ -209,7 +209,13 @@ export async function executeAssignedStep(input, adapters) {
           : durableResourceReceipt?.persisted===true
             ? 'RESOURCE_USAGE_UNVERIFIED'
             : 'RESOURCE_USAGE_RECEIPT_UNCONFIRMED',
-        resourceReceipt:{...measuredResourceReceipt,persistenceStatus,durableReceipt:durableResourceReceipt},
+        resourceReceipt:{
+          ...measuredResourceReceipt,
+          persistenceStatus,
+          dispatchClaimRef:dispatchClaim?.claimRef||null,
+          reservationKey:hasResourceContext?reservationKey:null,
+          durableReceipt:durableResourceReceipt,
+        },
       };
     }
   }
