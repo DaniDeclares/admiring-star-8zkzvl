@@ -271,8 +271,8 @@ begin
     return jsonb_build_object('claimed',false,'status','UNKNOWN','reason','RUNTIME_POLICY_UNAVAILABLE','retryAllowed',false);
   end if;
   v_receipt := coalesce(v_run.resource_usage_receipts,'{}'::jsonb) -> p_reservation_key;
-  if v_receipt is null or v_receipt->>'status' <> 'RESERVED' then
-    return jsonb_build_object('claimed',false,'status','UNKNOWN','reason','RESERVATION_NOT_DISPATCHABLE','retryAllowed',false);
+  if v_receipt is null then
+    return jsonb_build_object('claimed',false,'status','UNKNOWN','reason','RESERVATION_NOT_FOUND','retryAllowed',false);
   end if;
   if v_receipt->>'dispatchStatus'='CLAIMED' or nullif(v_receipt->>'dispatchClaimRef','') is not null then
     return jsonb_build_object(
@@ -280,6 +280,10 @@ begin
       'reason','RESOURCE_DISPATCH_ALREADY_CLAIMED',
       'claimRef',v_receipt->>'dispatchClaimRef','retryAllowed',false
     );
+  end if;
+  if coalesce(v_receipt->>'status','') not in ('RESERVED','UNKNOWN','EXCEEDED')
+     or (coalesce(v_policy.resource_governance_mode,'SHADOW')='ENFORCE' and v_receipt->>'status' <> 'RESERVED') then
+    return jsonb_build_object('claimed',false,'status','UNKNOWN','reason','RESERVATION_NOT_DISPATCHABLE','retryAllowed',false);
   end if;
   v_claim_ref := gen_random_uuid()::text;
   v_receipt := v_receipt || jsonb_build_object(
