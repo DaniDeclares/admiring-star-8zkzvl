@@ -1,170 +1,389 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { supabase } from '../../lib/supabaseClient.js';
+import {
+  PROVIDER_RESEARCH_BUCKETS,
+  evaluateReplacementCandidate,
+  buildComplianceTimeline,
+  buildDraftReassignmentPacket,
+} from '../../lib/replacementProviderResearch.js';
 
-const OPEN_JOB_STATES = new Set(['COMPLETED', 'CANCELLED', 'CLOSED']);
+const CLOSED_JOB_STATES = new Set(['COMPLETED', 'CANCELLED', 'CLOSED']);
+const BUCKET_ORDER = [
+  PROVIDER_RESEARCH_BUCKETS.POTENTIALLY_READY,
+  PROVIDER_RESEARCH_BUCKETS.NEEDS_VERIFICATION,
+  PROVIDER_RESEARCH_BUCKETS.DOES_NOT_MEET,
+];
+const OWNER_DISPOSITIONS = [
+  'Advance to owner confirmation',
+  'Hold — verify evidence',
+  'Exclude from this job',
+  'Owner declined',
+];
 
 function dateLabel(value) {
-  if (!value) return 'Not recorded';
+  if (!value) return 'No source timestamp';
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? 'Date unavailable' : date.toLocaleString();
 }
-function rateLabel(value) { if (value == null || value === '') return '—'; const n=Number(value); if (!Number.isFinite(n)) return '—'; return Math.round((n <= 1 ? n * 100 : n)) + '%'; }
-function insuranceLabel(provider, currentEvidence) {
-  const status=String(provider.insurance_status || '').toUpperCase();
-  if (status === 'NOT_REQUIRED') return 'Not required';
-  if (currentEvidence) return 'Verified with current expiry evidence';
-  if (provider.insurance_expiry && new Date(provider.insurance_expiry).getTime() < Date.now()) return 'Expired — do not treat as cleared';
-  if (status !== 'VERIFIED') return status || 'Status unknown';
-  return 'Verification / current expiry evidence incomplete';
+
+function freshnessLabel(value) {
+  if (!value) return 'Freshness unavailable';
+  const timestamp = new Date(value).getTime();
+  if (!Number.isFinite(timestamp)) return 'Freshness unavailable';
+  const ageHours = Math.max(0, (Date.now() - timestamp) / 3600000);
+  if (ageHours < 24) return 'Observed within 24 hours';
+  if (ageHours < 24 * 7) return 'Observed within 7 days';
+  return 'Last observed ' + Math.floor(ageHours / 24) + ' days ago';
 }
 
-/**
- * Staff-only, read-only replacement-provider research.
- * It consumes DANI's existing job/provider read models and never creates offers,
- * assignments, notifications, or changes to provider authorization.
- */
+function CandidateCard({ candidate, disposition, onDispositionChange }) {
+  const timeline = buildComplianceTimeline({
+    documents: candidate.documents,
+    applicationEvents: candidate.applicationEvents,
+  });
+  return (
+    <article style={{ padding: 16, border: '1px solid #e7dfd5', borderRadius: 12, marginBottom: 12, background: '#fff' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+        <div>
+          <strong>{candidate.dba_name || candidate.legal_name || candidate.provider_code || 'Provider record'}</strong>
+          <div style={{ color: '#666', fontSize: 12, marginTop: 4 }}>
+            {candidate.provider_code || 'No provider code'} · {candidate.application?.application_status || 'No linked application'}
+          </div>
+        </div>
+        <strong>{candidate.evaluation.bucket}</strong>
+      </div>
+
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(210px,1fr))', gap: 12, marginTop: 14 }}>
+        <div>
+          <strong>Job-specific capability</strong>
+          <div>{candidate.requiredCapabilityKey || 'Not selected'}</div>
+          <small>{candidate.evaluation.hardBlockers.length ? candidate.evaluation.hardBlockers.join(' ') : 'No known mandatory failure in currently staff-readable records'}</small>
+        </div>
+        <div>
+          <strong>Availability</strong>
+          <div>{candidate.availability.length ? candidate.availability.length + ' recurring weekly slot(s)' : 'No active schedule on file'}</div>
+          <small>Exact scheduled-window confirmation: {candidate.evaluation.exactWindowConfirmed ? 'Confirmed' : 'Not confirmed'}</small>
+        </div>
+        <div>
+          <strong>Service coverage</strong>
+          <div>{candidate.application?.service_area || candidate.organization?.service_cluster || 'Not recorded'}</div>
+          <small>{candidate.application?.service_radius_miles ? candidate.application.service_radius_miles + ' mile radius' : 'Radius not recorded'}</small>
+        </div>
+      </div>
+
+      {candidate.evaluation.verificationItems.length > 0 && (
+        <div style={{ marginTop: 12 }}>
+          <strong>Needs verification</strong>
+          <ul>{candidate.evaluation.verificationItems.map(item => <li key={item}>{item}</li>)}</ul>
+        </div>
+      )}
+
+      <details style={{ marginTop: 12 }}>
+        <summary><strong>Evidence sources and freshness</strong></summary>
+        <ul style={{ marginTop: 8 }}>
+          {candidate.evaluation.evidence.map(item => (
+            <li key={item.source} style={{ marginBottom: 8 }}>
+              <strong>{item.source}</strong> — {item.detail}
+              <div style={{ color: '#666', fontSize: 12 }}>{dateLabel(item.observedAt)} · {freshnessLabel(item.observedAt)}</div>
+            </li>
+          ))}
+        </ul>
+      </details>
+
+      <details style={{ marginTop: 10 }}>
+        <summary><strong>Chronological compliance timeline ({timeline.length})</strong></summary>
+        {!timeline.length ? <p>No document or application-event history is available.</p> : (
+          <ol style={{ marginTop: 8 }}>
+            {timeline.map(item => (
+              <li key={item.id} style={{ marginBottom: 9 }}>
+                <strong>{item.title}</strong> — {item.status}
+                <div style={{ color: '#666', fontSize: 12 }}>{dateLabel(item.at)} · {item.source}</div>
+                {item.detail && <div style={{ fontSize: 12 }}>{item.detail}</div>}
+              </li>
+            ))}
+          </ol>
+        )}
+        <p style={{ fontSize: 12, color: '#666' }}>Application events and older document versions are historical evidence. Only the latest document version with current verified status is labeled current verification.</p>
+      </details>
+
+      <label style={{ display: 'grid', gap: 6, marginTop: 14, maxWidth: 430, fontWeight: 700 }}>
+        Owner disposition — draft only
+        <select value={disposition || ''} onChange={event => onDispositionChange(candidate.id, event.target.value)} style={{ padding: 10, border: '1px solid #ccc', borderRadius: 8 }}>
+          <option value="">Choose an owner disposition</option>
+          {OWNER_DISPOSITIONS.map(choice => <option key={choice} value={choice}>{choice}</option>)}
+        </select>
+      </label>
+    </article>
+  );
+}
+
 export default function ReplacementProviderResearchPanel() {
   const [jobs, setJobs] = useState([]);
-  const [readiness, setReadiness] = useState([]);
-  const [capabilities, setCapabilities] = useState([]);
+  const [providers, setProviders] = useState([]);
+  const [applications, setApplications] = useState([]);
+  const [organizations, setOrganizations] = useState([]);
+  const [providerCapabilities, setProviderCapabilities] = useState([]);
   const [applicationCapabilities, setApplicationCapabilities] = useState([]);
   const [documents, setDocuments] = useState([]);
+  const [applicationEvents, setApplicationEvents] = useState([]);
   const [availability, setAvailability] = useState([]);
-  const [performance, setPerformance] = useState([]);
+  const [appointments, setAppointments] = useState([]);
   const [jobId, setJobId] = useState('');
-  const [capabilityQuery, setCapabilityQuery] = useState('');
+  const [requiredCapabilityKey, setRequiredCapabilityKey] = useState('');
+  const [dispositions, setDispositions] = useState({});
+  const [packetVisible, setPacketVisible] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [appointmentsLoading, setAppointmentsLoading] = useState(false);
+  const [appointmentsError, setAppointmentsError] = useState('');
   const [loaded, setLoaded] = useState(false);
+  const [refreshSequence, setRefreshSequence] = useState(0);
   const [error, setError] = useState('');
   const [refreshedAt, setRefreshedAt] = useState(null);
 
   const load = async () => {
-    setLoading(true); setError('');
+    setLoading(true);
+    setAppointmentsLoading(false);
+    setAppointmentsError('');
+    setError('');
+    setPacketVisible(false);
     try {
+      // All reads use the signed-in Supabase client. Existing staff RLS policies
+      // remain in force; no service-role key or privileged edge function is used.
       const requests = await Promise.all([
-        supabase.from('dd_jobs').select('id,public_reference,job_title,job_status,scheduled_start,scheduled_end,location_address,scope_summary,division_slug').order('scheduled_start', { ascending: true }).limit(150),
-        supabase.from('dd_provider_assignment_readiness_v1').select('provider_id,provider_code,is_active,org_id,application_id,application_status,legal_name,dba_name,insurance_status,insurance_expiry,compliance_status,service_area,service_radius_miles,service_zip_codes,assignment_ready,canonical_next_blocker').limit(300),
-        supabase.from('dd_provider_capabilities').select('provider_id,capability_key,service_line,is_authorized,service_id').limit(1000),
-        supabase.from('dd_provider_application_capabilities').select('application_id,capability_key,canonical_sku,capability_description,authorization_status,evidence_status,requirement_status,requires_license').limit(1500),
-        supabase.from('dd_provider_application_documents').select('application_id,document_type,verification_status,expiration_date,expires_at,verified_at,uploaded_at').limit(1000),
-        supabase.from('dd_provider_availability').select('provider_id,weekday,start_time,end_time,timezone,is_active').eq('is_active', true).limit(1000),
-        supabase.from('dd_provider_performance').select('provider_id,jobs_completed,qa_pass_rate,on_time_rate,customer_rating,period_end,created_at').order('period_end', { ascending: false }).limit(500)
+        supabase.from('dd_jobs')
+          .select('id,public_reference,job_title,job_status,scheduled_start,scheduled_end,location_address,scope_summary,division_slug,service_request_id,work_order_id')
+          .order('scheduled_start', { ascending: true }).limit(200),
+        supabase.from('dd_providers')
+          .select('id,org_id,provider_code,is_active,created_at,updated_at').limit(500),
+        supabase.from('dd_provider_organizations')
+          .select('id,name,vendor_type,is_active,legal_name,compliance_status,insurance_expiry,agreement_status,agreement_effective_date,service_cluster,qualification_status,compliance_tier,updated_at')
+          .limit(500),
+        supabase.from('dd_provider_applications')
+          .select('id,provider_id,application_status,applicant_type,legal_name,dba_name,tax_form_status,insurance_status,identity_status,agreement_status,background_check_status,compliance_status,service_area,service_radius_miles,service_zip_codes,submitted_at,reviewed_at,updated_at')
+          .limit(500),
+        supabase.from('dd_provider_capabilities')
+          .select('provider_id,capability_key,service_line,is_authorized,service_id,created_at').limit(1500),
+        supabase.from('dd_provider_application_capabilities')
+          .select('id,application_id,capability_key,canonical_sku,capability_description,authorization_status,evidence_status,requirement_status,requires_license,updated_at')
+          .limit(2000),
+        supabase.from('dd_provider_application_documents')
+          .select('id,application_id,capability_id,document_type,verification_status,issuing_authority,jurisdiction,issue_date,expiration_date,uploaded_at,verified_at,version,expires_at')
+          .limit(2000),
+        supabase.from('dd_provider_application_events')
+          .select('id,application_id,event_type,from_status,to_status,created_at')
+          .order('created_at', { ascending: true }).limit(3000),
+        supabase.from('dd_provider_availability')
+          .select('id,provider_id,weekday,start_time,end_time,timezone,is_active,updated_at')
+          .eq('is_active', true).limit(2000),
       ]);
       const failed = requests.find(result => result.error);
       if (failed) throw failed.error;
-      const [jobResult, readinessResult, capabilityResult, applicationCapabilityResult, documentResult, availabilityResult, performanceResult] = requests;
-      setJobs((jobResult.data || []).filter(job => !OPEN_JOB_STATES.has(String(job.job_status || '').toUpperCase())));
-      setReadiness(readinessResult.data || []);
-      setCapabilities(capabilityResult.data || []);
-      setApplicationCapabilities(applicationCapabilityResult.data || []);
+      const [jobResult, providerResult, orgResult, applicationResult, providerCapabilityResult, appCapabilityResult, documentResult, eventResult, availabilityResult] = requests;
+      setJobs((jobResult.data || []).filter(job => !CLOSED_JOB_STATES.has(String(job.job_status || '').toUpperCase())));
+      setProviders(providerResult.data || []);
+      setOrganizations(orgResult.data || []);
+      setApplications(applicationResult.data || []);
+      setProviderCapabilities(providerCapabilityResult.data || []);
+      setApplicationCapabilities(appCapabilityResult.data || []);
       setDocuments(documentResult.data || []);
+      setApplicationEvents(eventResult.data || []);
       setAvailability(availabilityResult.data || []);
-      setPerformance(performanceResult.data || []);
+      setAppointments([]);
       setLoaded(true);
+      setRefreshSequence(value => value + 1);
       setRefreshedAt(new Date().toISOString());
     } catch (e) {
-      setError(e?.message || 'Replacement-provider research could not be loaded. No candidate should be treated as cleared.');
-    } finally { setLoading(false); }
+      setJobs([]);
+      setProviders([]);
+      setOrganizations([]);
+      setApplications([]);
+      setProviderCapabilities([]);
+      setApplicationCapabilities([]);
+      setDocuments([]);
+      setApplicationEvents([]);
+      setAvailability([]);
+      setAppointments([]);
+      setLoaded(false);
+      setError(e?.message || 'Provider research could not be loaded under the current staff/RLS permissions. No candidate should be treated as cleared.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   useEffect(() => { load(); }, []);
 
   const selectedJob = jobs.find(job => job.id === jobId) || null;
-  const rows = useMemo(() => {
-    const query = capabilityQuery.trim().toLowerCase();
-    const latestPerformance = new Map();
-    performance.forEach(row => { if (!latestPerformance.has(row.provider_id)) latestPerformance.set(row.provider_id, row); });
-    return readiness.filter(provider => provider.is_active).map(provider => {
-      const allCapabilities = capabilities.filter(cap => cap.provider_id === provider.provider_id && cap.is_authorized === true);
-      const appCapabilities = applicationCapabilities.filter(cap => cap.application_id === provider.application_id);
-      const verifiedCapabilities = appCapabilities.filter(cap => cap.authorization_status === 'AUTHORIZED' && cap.evidence_status === 'VERIFIED' && ['VERIFIED','NOT_REQUIRED'].includes(cap.requirement_status));
-      const matchedCapabilities = query
-        ? verifiedCapabilities.filter(cap => `${cap.capability_key || ''} ${cap.capability_description || ''} ${cap.canonical_sku || ''}`.toLowerCase().includes(query))
-        : verifiedCapabilities;
-      const appDocs = documents.filter(doc => doc.application_id === provider.application_id);
-      const insuranceDocs = appDocs.filter(doc => /insurance|coi|certificate.of.insurance/i.test(doc.document_type || ''));
-      const currentInsuranceDocument = insuranceDocs.find(doc => {
-        const expiry = doc.expiration_date || doc.expires_at;
-        return doc.verification_status === 'VERIFIED' && expiry && new Date(expiry).getTime() >= Date.now();
-      });
-      const insuranceDocCurrent = Boolean(currentInsuranceDocument);
-      const insuranceExpiry = provider.insurance_expiry;
-      const insuranceNotExpired = insuranceExpiry && new Date(insuranceExpiry).getTime() >= Date.now();
-      const insuranceVerified = (String(provider.insurance_status || '').toUpperCase() === 'NOT_REQUIRED') || (String(provider.insurance_status || '').toUpperCase() === 'VERIFIED' && (insuranceDocCurrent || insuranceNotExpired));
-      const weeklySchedule = availability.filter(slot => slot.provider_id === provider.provider_id);
-      return {
-        ...provider,
-        matchedCapabilities,
-        allCapabilities,
-        appDocs,
-        insuranceVerified,
-        insuranceEvidenceSource: currentInsuranceDocument?.document_type || (insuranceNotExpired ? 'DANI readiness view expiry field' : 'No current insurance evidence source'),
-        insuranceEvidenceAt: currentInsuranceDocument?.verified_at || null,
-        weeklySchedule,
-        performance: latestPerformance.get(provider.provider_id) || null,
-        skillMatch: query ? matchedCapabilities.length > 0 : allCapabilities.length > 0
-      };
-    }).filter(provider => !query || provider.skillMatch)
-      .sort((a,b) => Number(Boolean(b.assignment_ready)) - Number(Boolean(a.assignment_ready)));
-  }, [readiness, capabilities, applicationCapabilities, documents, availability, performance, capabilityQuery]);
 
-  return <section aria-label="Replacement provider research" style={{margin:'0 0 28px',padding:22,border:'1px solid #d9c9b0',borderRadius:14,background:'#fffdf8'}}>
-    <div style={{display:'flex',justifyContent:'space-between',gap:16,alignItems:'flex-start',flexWrap:'wrap'}}>
-      <div>
-        <p style={{margin:'0 0 6px',fontSize:11,fontWeight:800,letterSpacing:1.5,color:'#6b1f2b'}}>OWNER HQ · PROVIDER MANAGEMENT</p>
-        <h2 style={{margin:'0 0 6px'}}>Replacement Provider Research</h2>
-        <p style={{margin:0,maxWidth:780,color:'#555'}}>Research potentially suitable providers when an assigned provider becomes unavailable. This is a read-only decision aid using DANI's current records.</p>
+  useEffect(() => {
+    let active = true;
+    const loadAppointments = async () => {
+      if (!selectedJob?.scheduled_start || !selectedJob?.scheduled_end) {
+        setAppointments([]);
+        setAppointmentsError('');
+        setAppointmentsLoading(false);
+        return;
+      }
+      setAppointmentsLoading(true);
+      setAppointmentsError('');
+      const { data, error: appointmentError } = await supabase.from('dd_job_appointments')
+        .select('id,job_id,provider_id,starts_at,ends_at,appointment_status,customer_confirmed_at,updated_at')
+        .lt('starts_at', selectedJob.scheduled_end)
+        .gt('ends_at', selectedJob.scheduled_start)
+        .limit(1000);
+      if (!active) return;
+      if (appointmentError) {
+        setAppointments([]);
+        setAppointmentsError(appointmentError.message || 'Appointment conflict records could not be read. Availability remains unverified.');
+        setError(appointmentError.message || 'Appointment conflict records could not be read. Availability remains unverified.');
+      } else {
+        setAppointments(data || []);
+      }
+      setAppointmentsLoading(false);
+    };
+    loadAppointments();
+    return () => { active = false; };
+  }, [selectedJob?.id, selectedJob?.scheduled_start, selectedJob?.scheduled_end, refreshSequence]);
+
+  const candidates = useMemo(() => {
+    if (!selectedJob || !requiredCapabilityKey.trim() || appointmentsError) return [];
+    const latestApplication = new Map();
+    applications.forEach(app => {
+      const prior = latestApplication.get(app.provider_id);
+      if (!prior || new Date(app.updated_at || 0).getTime() > new Date(prior.updated_at || 0).getTime()) {
+        latestApplication.set(app.provider_id, app);
+      }
+    });
+    const orgById = new Map(organizations.map(org => [org.id, org]));
+    return providers.map(provider => {
+      const application = latestApplication.get(provider.id) || null;
+      const org = orgById.get(provider.org_id) || null;
+      const appId = application?.id;
+      const candidate = {
+        ...provider,
+        id: provider.id,
+        legal_name: application?.legal_name || org?.legal_name || org?.name,
+        dba_name: application?.dba_name || org?.name,
+        organization: org,
+        application,
+        applicationCapabilities: applicationCapabilities.filter(row => row.application_id === appId),
+        providerCapabilities: providerCapabilities.filter(row => row.provider_id === provider.id),
+        documents: documents.filter(row => row.application_id === appId),
+        applicationEvents: applicationEvents.filter(row => row.application_id === appId),
+        availability: availability.filter(row => row.provider_id === provider.id),
+        requiredCapabilityKey: requiredCapabilityKey.trim(),
+      };
+      candidate.evaluation = evaluateReplacementCandidate({
+        job: selectedJob,
+        provider: candidate,
+        requiredCapabilityKey: requiredCapabilityKey.trim(),
+        appointments,
+      });
+      return candidate;
+    }).filter(candidate => candidate.is_active);
+  }, [selectedJob, requiredCapabilityKey, providers, applications, organizations, providerCapabilities, applicationCapabilities, documents, applicationEvents, availability, appointments, appointmentsError]);
+
+  const groupedCandidates = useMemo(() => {
+    const groups = {};
+    BUCKET_ORDER.forEach(bucket => { groups[bucket] = candidates.filter(candidate => candidate.evaluation.bucket === bucket); });
+    return groups;
+  }, [candidates]);
+
+  const packetText = useMemo(() => buildDraftReassignmentPacket({
+    job: selectedJob,
+    candidates,
+    dispositions,
+  }), [selectedJob, candidates, dispositions]);
+
+  const setDisposition = (providerId, value) => {
+    setDispositions(current => ({ ...current, [providerId]: value }));
+    setPacketVisible(false);
+  };
+
+  const downloadPacket = () => {
+    const blob = new Blob([packetText], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = 'DANI-DRAFT-Reassignment-Packet.txt';
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    URL.revokeObjectURL(url);
+  };
+
+  return (
+    <section aria-label="Replacement provider research" style={{ margin: '0 0 28px', padding: 22, border: '1px solid #d9c9b0', borderRadius: 14, background: '#fffdf8' }}>
+      <header style={{ display: 'flex', justifyContent: 'space-between', gap: 16, alignItems: 'flex-start', flexWrap: 'wrap' }}>
+        <div>
+          <p style={{ margin: '0 0 6px', fontSize: 11, fontWeight: 800, letterSpacing: 1.5, color: '#6b1f2b' }}>OWNER HQ · PROVIDER MANAGEMENT</p>
+          <h2 style={{ margin: '0 0 6px' }}>Replacement Provider Research</h2>
+          <p style={{ margin: 0, maxWidth: 780, color: '#555' }}>Job-specific, gate-first research from DANI's existing Supabase/Postgres provider, application, credential and schedule records.</p>
+        </div>
+        <button type="button" onClick={load} disabled={loading} style={{ padding: '9px 14px' }}>{loading ? 'Refreshing…' : 'Refresh records'}</button>
+      </header>
+
+      <div role="note" style={{ margin: '16px 0', padding: 13, borderRadius: 9, background: '#f7eee8', color: '#6b1f2b', fontSize: 13 }}>
+        <strong>Read-only advisory — no dispatch authority.</strong> This panel does not assign, contact, notify, dispatch, pay, approve, authorize, or change a provider or job. Owner dispositions stay in this browser session until you choose to download the draft packet.
       </div>
-      <button type="button" onClick={load} disabled={loading} style={{padding:'9px 14px'}}>{loading ? 'Refreshing…' : 'Refresh records'}</button>
-    </div>
-    <div role="note" style={{margin:'16px 0',padding:12,borderRadius:9,background:'#f7eee8',color:'#6b1f2b',fontSize:13}}>
-      <strong>Advisory only — no dispatch authority.</strong> A weekly schedule is not confirmation for this job's exact date and time. Candidate availability must be confirmed before reassignment. This panel cannot assign a provider, send an offer, contact a provider, or change a job.
-    </div>
-    {error && <p role="alert" style={{padding:12,background:'#fff0f0',color:'#8b1e1e',borderRadius:8}}>{error}</p>}
-    <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(230px,1fr))',gap:12,marginBottom:16}}>
-      <label style={{display:'grid',gap:6,fontWeight:700}}>Job requiring coverage
-        <select value={jobId} onChange={event=>setJobId(event.target.value)} style={{padding:10,border:'1px solid #ccc',borderRadius:8}}>
-          <option value="">Select an open job</option>
-          {jobs.map(job=><option key={job.id} value={job.id}>{job.public_reference || job.job_title || job.id} · {job.job_status}</option>)}
-        </select>
-      </label>
-      <label style={{display:'grid',gap:6,fontWeight:700}}>Required skill / capability key
-        <input value={capabilityQuery} onChange={event=>setCapabilityQuery(event.target.value)} placeholder="Enter exact service or capability" style={{padding:10,border:'1px solid #ccc',borderRadius:8}}/>
-      </label>
-    </div>
-    {selectedJob && <div style={{padding:14,border:'1px solid #eee',borderRadius:9,marginBottom:16}}>
-      <strong>{selectedJob.public_reference || selectedJob.job_title}</strong>
-      <div style={{fontSize:13,color:'#555',marginTop:5}}>{selectedJob.job_title} · {selectedJob.division_slug || 'Division not recorded'}</div>
-      <div style={{fontSize:13,color:'#555',marginTop:4}}>Scheduled: {dateLabel(selectedJob.scheduled_start)} – {dateLabel(selectedJob.scheduled_end)}</div>
-      <div style={{fontSize:13,color:'#555',marginTop:4}}>Location: {selectedJob.location_address || 'Not recorded'}</div>
-      {selectedJob.scope_summary && <p style={{fontSize:13,margin:'8px 0 0'}}>{selectedJob.scope_summary}</p>}
-    </div>}
-    {loaded && <div style={{display:'flex',gap:10,flexWrap:'wrap',marginBottom:12,fontSize:13,color:'#555'}}>
-      <span><strong>{rows.length}</strong> active provider records in this view</span>
-      <span><strong>{rows.filter(row=>row.assignment_ready).length}</strong> marked assignment-ready by DANI's readiness view</span>
-      <span>Refreshed {dateLabel(refreshedAt)}</span>
-    </div>}
-    {loaded && !selectedJob && <p>Select an open job first. Candidate records are intentionally withheld until there is a specific job to research.</p>}
-    {loaded && selectedJob && !rows.length && <p>No active provider records matched this capability filter.</p>}
-    {selectedJob && rows.map(provider => {
-      const p=provider.performance;
-      return <article key={provider.provider_id} style={{padding:15,border:'1px solid #e8e0d7',borderRadius:10,marginBottom:10,background:'#fff'}}>
-        <div style={{display:'flex',justifyContent:'space-between',gap:12,flexWrap:'wrap'}}>
-          <div><strong>{provider.dba_name || provider.legal_name || provider.provider_code || 'Provider record'}</strong><div style={{fontSize:12,color:'#666',marginTop:3}}>{provider.provider_code || 'No provider code'} · {provider.service_area || 'Service area not recorded'}</div></div>
-          <span style={{fontSize:12,fontWeight:800,color:provider.assignment_ready?'#276b35':'#8a4b00'}}>{provider.assignment_ready?'DANI readiness: assignment-ready':'DANI readiness: not assignment-ready'}</span>
+
+      {error && <p role="alert" style={{ padding: 12, background: '#fff0f0', color: '#8b1e1e', borderRadius: 8 }}>{error}</p>}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(230px,1fr))', gap: 12, marginBottom: 16 }}>
+        <label style={{ display: 'grid', gap: 6, fontWeight: 700 }}>Job requiring coverage
+          <select value={jobId} onChange={event => { setJobId(event.target.value); setDispositions({}); setPacketVisible(false); }} style={{ padding: 10, border: '1px solid #ccc', borderRadius: 8 }}>
+            <option value="">Select an open job</option>
+            {jobs.map(job => <option key={job.id} value={job.id}>{job.public_reference || job.job_title || job.id} · {job.job_status}</option>)}
+          </select>
+        </label>
+        <label style={{ display: 'grid', gap: 6, fontWeight: 700 }}>Required capability / service key
+          <input value={requiredCapabilityKey} onChange={event => { setRequiredCapabilityKey(event.target.value); setPacketVisible(false); }} placeholder="Enter exact capability key or canonical SKU" style={{ padding: 10, border: '1px solid #ccc', borderRadius: 8 }} />
+          <small style={{ color: '#666', fontWeight: 400 }}>Owner-entered from the job scope. The current work-package slot table is deliberately not read here because its grants include anonymous SELECT and authenticated write privileges without a row policy.</small>
+        </label>
+      </div>
+
+      {loaded && <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', fontSize: 13, color: '#555', marginBottom: 12 }}>
+        <span>{jobs.length} open jobs</span>
+        <span>{providers.length} provider records</span>
+        <span>Read refreshed {dateLabel(refreshedAt)}</span>
+      </div>}
+
+      {selectedJob && <div style={{ padding: 14, border: '1px solid #eee', borderRadius: 9, marginBottom: 16 }}>
+        <strong>{selectedJob.public_reference || selectedJob.job_title}</strong>
+        <div style={{ fontSize: 13, color: '#555', marginTop: 5 }}>{selectedJob.job_title} · {selectedJob.division_slug || 'Division not recorded'}</div>
+        <div style={{ fontSize: 13, color: '#555', marginTop: 4 }}>Scheduled: {dateLabel(selectedJob.scheduled_start)} — {dateLabel(selectedJob.scheduled_end)}</div>
+        <div style={{ fontSize: 13, color: '#555', marginTop: 4 }}>Location: {selectedJob.location_address || 'Not recorded'}</div>
+        {selectedJob.scope_summary && <p style={{ fontSize: 13, margin: '8px 0 0' }}>{selectedJob.scope_summary}</p>}
+      </div>}
+
+      {appointmentsLoading && <p>Checking overlapping appointment records…</p>}
+      {appointmentsError && <p role="alert" style={{ color: '#8b1e1e' }}>Appointment conflict records could not be read; candidate evaluation is withheld.</p>}
+      {selectedJob && !requiredCapabilityKey.trim() && <p>Enter the exact required capability key before evaluating candidates.</p>}
+      {selectedJob && requiredCapabilityKey.trim() && !appointmentsLoading && !appointmentsError && !candidates.length && <p>No active provider records are available for this job/capability query.</p>}
+
+      {selectedJob && requiredCapabilityKey.trim() && BUCKET_ORDER.map(bucket => (
+        <section key={bucket} style={{ marginTop: 20 }}>
+          <h3 style={{ marginBottom: 10 }}>{bucket} ({groupedCandidates[bucket].length})</h3>
+          {bucket === PROVIDER_RESEARCH_BUCKETS.POTENTIALLY_READY && !groupedCandidates[bucket].length && (
+            <p style={{ color: '#666', fontSize: 13 }}>No provider can enter this bucket without an authoritative provider confirmation matching the exact scheduled start and end. The current database has no provider-specific exact-window confirmation field, the recurring availability table currently has zero rows, and appointment confirmation is customer-side; none of these are treated as provider confirmation.</p>
+          )}
+          {groupedCandidates[bucket].map(candidate => (
+            <CandidateCard key={candidate.id} candidate={candidate} disposition={dispositions[candidate.id]} onDispositionChange={setDisposition} />
+          ))}
+        </section>
+      ))}
+
+      {selectedJob && candidates.length > 0 && (
+        <div style={{ marginTop: 18, paddingTop: 16, borderTop: '1px solid #e8dfd3' }}>
+          <button type="button" onClick={() => setPacketVisible(true)} style={{ padding: '10px 14px' }}>Prepare read-only Draft Reassignment Packet</button>
+          {packetVisible && (
+            <div style={{ marginTop: 12, padding: 14, border: '1px solid #d9c9b0', borderRadius: 10, background: '#fff' }}>
+              <strong>DRAFT — no assignment or authorization created</strong>
+              <pre style={{ whiteSpace: 'pre-wrap', fontSize: 12, maxHeight: 300, overflow: 'auto' }}>{packetText}</pre>
+              <button type="button" onClick={downloadPacket}>Download draft packet</button>
+            </div>
+          )}
         </div>
-        <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(180px,1fr))',gap:8,marginTop:12,fontSize:13}}>
-          <div><strong>Capability</strong><div>{provider.matchedCapabilities.length ? provider.matchedCapabilities.map(c=>c.capability_key || c.capability_description || c.canonical_sku).filter(Boolean).join(', ') : 'No verified, authorized service capability match shown'}</div></div>
-          <div><strong>Verified service capabilities</strong><div>{provider.verifiedCapabilities.length} of {provider.appCapabilities.length} application capability record(s) pass authorization, evidence, and requirement gates</div><small>{provider.appCapabilities.length ? 'Service-specific evidence reviewed in the provider application' : 'No application capability evidence found'}</small></div>
-          <div><strong>Insurance</strong><div>{insuranceLabel(provider, provider.insuranceVerified)}</div><small>Expiry: {dateLabel(provider.insurance_expiry)}</small><small>Evidence: {provider.insuranceEvidenceSource} · Verified: {dateLabel(provider.insuranceEvidenceAt)}</small></div>
-          <div><strong>Schedule record</strong><div>{provider.weeklySchedule.length ? `${provider.weeklySchedule.length} recurring slot(s) on file` : 'No active recurring schedule'}</div><small>Not proof of availability for this job</small></div>
-          <div><strong>Service coverage</strong><div>{provider.service_zip_codes?.length ? provider.service_zip_codes.join(', ') : provider.service_area || 'Coverage not recorded'}</div><small>{provider.service_radius_miles ? `${provider.service_radius_miles} mile radius` : 'Radius not recorded'}</small></div>
-          <div><strong>Performance history</strong><div>{p ? `${p.jobs_completed || 0} completed · QA ${p.qa_pass_rate == null ? '—' : rateLabel(p.qa_pass_rate)} · On-time ${p.on_time_rate == null ? '—' : rateLabel(p.on_time_rate)}` : 'No performance snapshot'}</div><small>{p ? `Observed through ${dateLabel(p.period_end)}` : 'No performance evidence found'}</small></div>
-          <div><strong>Open blocker</strong><div>{provider.canonical_next_blocker || 'No blocker recorded in readiness view'}</div></div>
-        </div>
-        <p style={{margin:'12px 0 0',fontSize:12,color:'#6b1f2b'}}><strong>Decision bucket: NEEDS VERIFICATION.</strong> Even when DANI marks the provider assignment-ready, this screen has not confirmed exact job-time availability, job-specific service fit, or owner approval.</p>
-      </article>;
-    })}
-    <p style={{margin:'14px 0 0',fontSize:12,color:'#666'}}>No provider compensation, payout details, or private identity documents are displayed. Job details are visible only within this staff-authenticated page. The final reassignment decision remains with the authorized DANI owner/operator.</p>
-  </section>;
+      )}
+      <p style={{ margin: '14px 0 0', fontSize: 12, color: '#666' }}>Timeline sources are limited to staff-readable application events and document versions. The separate provider compliance-items ledger and performance table are not queried from the browser because their current RLS policies do not grant authenticated staff reads.</p>
+    </section>
+  );
 }
