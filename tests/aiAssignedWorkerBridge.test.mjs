@@ -204,6 +204,21 @@ test('enforce mode holds when provider usage is missing instead of treating it a
 test('enforce mode refuses to call the model without the existing runtime reservation adapter',async()=>{
   let modelCalls=0;
   const h=setup({
+    recordResourceUsage:async()=>({persisted:true,accepted:true,status:'WITHIN_LIMITS'}),
+    routeModel:async()=>{modelCalls++;return {workerId:'file-qa',step:'Inspect existing file'};},
+  },{resource_governance_mode:'ENFORCE'});
+  const result=await executeAssignedStep(input,h.adapters);
+  assert.equal(result.state,'HELD');
+  assert.equal(result.reason,'RESOURCE_RESERVATION_UNAVAILABLE');
+  assert.equal(modelCalls,0);
+  assert.deepEqual(h.calls,[]);
+});
+
+test('enforce mode independently refuses a missing usage recorder when reservation exists',async()=>{
+  let modelCalls=0;
+  const h=setup({
+    reserveResources:async()=>({authorized:true,status:'RESERVED'}),
+    recordResourceUsage:undefined,
     routeModel:async()=>{modelCalls++;return {workerId:'file-qa',step:'Inspect existing file'};},
   },{resource_governance_mode:'ENFORCE'});
   const result=await executeAssignedStep(input,h.adapters);
