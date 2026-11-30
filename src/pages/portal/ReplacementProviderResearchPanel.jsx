@@ -83,10 +83,11 @@ export default function ReplacementProviderResearchPanel() {
         : verifiedCapabilities;
       const appDocs = documents.filter(doc => doc.application_id === provider.application_id);
       const insuranceDocs = appDocs.filter(doc => /insurance|coi|certificate.of.insurance/i.test(doc.document_type || ''));
-      const insuranceDocCurrent = insuranceDocs.some(doc => {
+      const currentInsuranceDocument = insuranceDocs.find(doc => {
         const expiry = doc.expiration_date || doc.expires_at;
         return doc.verification_status === 'VERIFIED' && expiry && new Date(expiry).getTime() >= Date.now();
       });
+      const insuranceDocCurrent = Boolean(currentInsuranceDocument);
       const insuranceExpiry = provider.insurance_expiry;
       const insuranceNotExpired = insuranceExpiry && new Date(insuranceExpiry).getTime() >= Date.now();
       const insuranceVerified = (String(provider.insurance_status || '').toUpperCase() === 'NOT_REQUIRED') || (String(provider.insurance_status || '').toUpperCase() === 'VERIFIED' && (insuranceDocCurrent || insuranceNotExpired));
@@ -97,6 +98,8 @@ export default function ReplacementProviderResearchPanel() {
         allCapabilities,
         appDocs,
         insuranceVerified,
+        insuranceEvidenceSource: currentInsuranceDocument?.document_type || (insuranceNotExpired ? 'DANI readiness view expiry field' : 'No current insurance evidence source'),
+        insuranceEvidenceAt: currentInsuranceDocument?.verified_at || null,
         weeklySchedule,
         performance: latestPerformance.get(provider.provider_id) || null,
         skillMatch: query ? matchedCapabilities.length > 0 : allCapabilities.length > 0
@@ -153,7 +156,7 @@ export default function ReplacementProviderResearchPanel() {
         <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(180px,1fr))',gap:8,marginTop:12,fontSize:13}}>
           <div><strong>Capability</strong><div>{provider.matchedCapabilities.length ? provider.matchedCapabilities.map(c=>c.capability_key || c.capability_description || c.canonical_sku).filter(Boolean).join(', ') : 'No verified, authorized service capability match shown'}</div></div>
           <div><strong>Verified service capabilities</strong><div>{provider.verifiedCapabilities.length} of {provider.appCapabilities.length} application capability record(s) pass authorization, evidence, and requirement gates</div><small>{provider.appCapabilities.length ? 'Service-specific evidence reviewed in the provider application' : 'No application capability evidence found'}</small></div>
-          <div><strong>Insurance</strong><div>{insuranceLabel(provider, provider.insuranceVerified)}</div><small>Expiry: {dateLabel(provider.insurance_expiry)}</small></div>
+          <div><strong>Insurance</strong><div>{insuranceLabel(provider, provider.insuranceVerified)}</div><small>Expiry: {dateLabel(provider.insurance_expiry)}</small><small>Evidence: {provider.insuranceEvidenceSource} · Verified: {dateLabel(provider.insuranceEvidenceAt)}</small></div>
           <div><strong>Schedule record</strong><div>{provider.weeklySchedule.length ? `${provider.weeklySchedule.length} recurring slot(s) on file` : 'No active recurring schedule'}</div><small>Not proof of availability for this job</small></div>
           <div><strong>Service coverage</strong><div>{provider.service_zip_codes?.length ? provider.service_zip_codes.join(', ') : provider.service_area || 'Coverage not recorded'}</div><small>{provider.service_radius_miles ? `${provider.service_radius_miles} mile radius` : 'Radius not recorded'}</small></div>
           <div><strong>Performance history</strong><div>{p ? `${p.jobs_completed || 0} completed · QA ${p.qa_pass_rate == null ? '—' : rateLabel(p.qa_pass_rate)} · On-time ${p.on_time_rate == null ? '—' : rateLabel(p.on_time_rate)}` : 'No performance snapshot'}</div><small>{p ? `Observed through ${dateLabel(p.period_end)}` : 'No performance evidence found'}</small></div>
@@ -162,6 +165,6 @@ export default function ReplacementProviderResearchPanel() {
         <p style={{margin:'12px 0 0',fontSize:12,color:'#6b1f2b'}}><strong>Decision bucket: NEEDS VERIFICATION.</strong> Even when DANI marks the provider assignment-ready, this screen has not confirmed exact job-time availability, job-specific service fit, or owner approval.</p>
       </article>;
     })}
-    <p style={{margin:'14px 0 0',fontSize:12,color:'#666'}}>No provider compensation, payout, private identity documents, or customer-sensitive information is displayed. The final reassignment decision remains with the authorized DANI owner/operator.</p>
+    <p style={{margin:'14px 0 0',fontSize:12,color:'#666'}}>No provider compensation, payout details, or private identity documents are displayed. Job details are visible only within this staff-authenticated page. The final reassignment decision remains with the authorized DANI owner/operator.</p>
   </section>;
 }
