@@ -412,11 +412,11 @@ begin
   insert into public.dd_agent_runtime_policy(
     policy_key,agent_key,stage_key,risk_tier,max_agent_turns,max_tool_calls,max_retries,max_elapsed_seconds,
     token_budget,cost_budget_usd,fallback_mode,require_human_approval,breaker_destination,is_active,
-    resource_governance_mode,max_model_calls,max_input_tokens,max_output_tokens
+    resource_governance_mode,max_model_calls
   ) values(
     v_policy_snapshot,v_agent_enforce,v_stage_enforce,'LOW',10,10,2,300,
     5000,1.000000,'DETERMINISTIC_ONLY',false,'dd_owner_attention_queue',true,
-    'ENFORCE',2,4000,4000
+    'ENFORCE',2
   );
   insert into public.dd_agent_run_control(correlation_id,agent_key,stage_key,runtime_policy_key,status,started_at,last_activity_at)
   values(gen_random_uuid(),v_agent_enforce,v_stage_enforce,v_policy_snapshot,'RUNNING',clock_timestamp(),clock_timestamp())
