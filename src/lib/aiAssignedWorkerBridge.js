@@ -40,11 +40,13 @@ export async function executeAssignedStep(input, adapters) {
   const reservationKey=current.resourceReservationKey;
   const hasResourceContext=hasText(runtimeRunId)&&hasText(reservationKey);
   if (resourceMode==='ENFORCE' && (!hasResourceContext ||
-      typeof adapters.reserveResources!=='function' || typeof adapters.recordResourceUsage!=='function')) {
+      typeof adapters.reserveResources!=='function' || typeof adapters.recordResourceUsage!=='function' ||
+      typeof adapters.claimResourceDispatch!=='function')) {
     return held('RESOURCE_RESERVATION_UNAVAILABLE');
   }
 
   let resourceReservation=null;
+  let dispatchClaim=null;
   let executionRoute=route;
   if (hasResourceContext && typeof adapters.reserveResources==='function') {
     try {
@@ -63,12 +65,34 @@ export async function executeAssignedStep(input, adapters) {
       return {state:'HELD',reason:'RESOURCE_RESERVATION_DENIED',resourceReservation};
     }
     if (resourceReservation?.authorized===true) {
+      if (typeof adapters.claimResourceDispatch!=='function') {
+        return {state:'HELD',reason:'RESOURCE_DISPATCH_CLAIM_UNAVAILABLE',resourceReservation};
+      }
+      try {
+        dispatchClaim=await adapters.claimResourceDispatch({
+          runId:runtimeRunId,
+          reservationKey,
+          policyKey:route.resourceGovernance.policyKey,
+          reservation:resourceReservation,
+        });
+      } catch {
+        return {state:'HELD',reason:'RESOURCE_DISPATCH_CLAIM_UNCONFIRMED',resourceReservation};
+      }
+      if (dispatchClaim?.claimed!==true || !hasText(dispatchClaim.claimRef)) {
+        return {
+          state:'HELD',
+          reason:dispatchClaim?.reason||'RESOURCE_DISPATCH_ALREADY_CLAIMED',
+          resourceReservation,
+          dispatchClaim,
+        };
+      }
       executionRoute={
         ...route,
         resourceGovernance:{
           ...route.resourceGovernance,
           preInferenceCapEnforced:resourceMode==='ENFORCE',
           preInferenceReservationRecorded:true,
+          dispatchClaimed:true,
         },
       };
     }
@@ -114,6 +138,7 @@ export async function executeAssignedStep(input, adapters) {
       resourceReceipt:{
         ...unknownResourceReceipt,
         persistenceStatus,
+        dispatchClaimRef:dispatchClaim?.claimRef||null,
         reservationKey:hasResourceContext?reservationKey:null,
         durableReceipt:durableResourceReceipt,
       },
@@ -145,6 +170,7 @@ export async function executeAssignedStep(input, adapters) {
           resourceReceipt:{
             ...measuredResourceReceipt,
             persistenceStatus:'UNCONFIRMED',
+            dispatchClaimRef:dispatchClaim?.claimRef||null,
             reservationKey:hasResourceContext?reservationKey:null,
             durableReceipt:durableResourceReceipt,
           },
@@ -167,6 +193,7 @@ export async function executeAssignedStep(input, adapters) {
   const resourceReceipt={
     ...measuredResourceReceipt,
     persistenceStatus,
+    dispatchClaimRef:dispatchClaim?.claimRef||null,
     reservationKey:hasResourceContext?reservationKey:null,
     durableReceipt:durableResourceReceipt,
   };

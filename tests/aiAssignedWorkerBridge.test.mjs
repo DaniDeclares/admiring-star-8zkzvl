@@ -21,6 +21,7 @@ const setup=(override={},policyOverrides={})=>{
       evidenceRefs:['ASANA:task-1:revision-r1'],sanitizedContext:'Already-approved synthetic scope'}),
     routeModel:async()=>({workerId:'file-qa',step:'Inspect existing file'}),
     listVerifiedWorkers:async()=>[{id:'file-qa',verified:true,authorized:true}],
+    claimResourceDispatch:async()=>({claimed:true,claimRef:'dispatch-1'}),
     claim:async()=>{calls.push('claim');return {claimed:true,claimRef:'claim-1'}},
     execute:async()=>{calls.push('execute');return {path:'candidate.pdf'}},
     verify:async()=>{calls.push('verify');return {passed:true,evidenceRef:'evidence-1',outcome:'usable file'}},
@@ -343,4 +344,30 @@ test('settlement exception preserves reservation identity and unconfirmed receip
   assert.equal(result.resourceReceipt.reservationKey,'model-call-1');
   assert.equal(result.resourceReceipt.persistenceStatus,'UNCONFIRMED');
   assert.deepEqual(result.resourceReceipt.observed,{inputTokens:1,outputTokens:1,modelCalls:1,toolCalls:0,retries:0,wallTimeMs:10,costUsd:0,totalTokens:2});
+});
+
+test('reservation replay without a fresh single-use dispatch claim never invokes the provider',async()=>{
+  let modelCalls=0;
+  const h=setup({
+    reserveResources:async()=>({authorized:true,status:'RESERVED',reservationId:'reservation-1'}),
+    claimResourceDispatch:async()=>({claimed:false,skipped:true,reason:'RESOURCE_DISPATCH_ALREADY_CLAIMED',claimRef:'dispatch-1'}),
+    routeModel:async()=>{modelCalls++;return {workerId:'file-qa',step:'Inspect existing file'};},
+  },{resource_governance_mode:'ENFORCE'});
+  const result=await executeAssignedStep(input,h.adapters);
+  assert.equal(result.state,'HELD');
+  assert.equal(result.reason,'RESOURCE_DISPATCH_ALREADY_CLAIMED');
+  assert.equal(modelCalls,0);
+  assert.deepEqual(h.calls,[]);
+});
+test('ENFORCE holds before inference when the atomic dispatch-claim adapter is missing',async()=>{
+  let modelCalls=0;
+  const h=setup({
+    reserveResources:async()=>({authorized:true,status:'RESERVED'}),
+    claimResourceDispatch:undefined,
+    routeModel:async()=>{modelCalls++;return {workerId:'file-qa',step:'Inspect existing file'};},
+  },{resource_governance_mode:'ENFORCE'});
+  const result=await executeAssignedStep(input,h.adapters);
+  assert.equal(result.state,'HELD');
+  assert.equal(result.reason,'RESOURCE_RESERVATION_UNAVAILABLE');
+  assert.equal(modelCalls,0);
 });

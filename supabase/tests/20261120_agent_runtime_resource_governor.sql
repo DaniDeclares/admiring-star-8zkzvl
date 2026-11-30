@@ -19,6 +19,9 @@ declare
   v_run_actual_over uuid;
   v_run_actual_unknown uuid;
   v_run_turn_limit uuid;
+  v_run_missing_counts uuid;
+  v_run_post_break uuid;
+  v_dispatch jsonb;
   v_result jsonb;
   v_status text;
   v_reserved bigint;
@@ -74,6 +77,12 @@ begin
   if (v_result->>'alreadyExists')::boolean is not true then raise exception 'reservation must be idempotent: %',v_result; end if;
   select reserved_input_tokens into v_reserved from public.dd_agent_run_control where id=v_run_ok;
   if v_reservedIS DISTINCT FROM400 then raise exception 'duplicate reservation changed reserved token count: %',v_reserved; end if;
+  v_dispatch := public.dd_claim_governed_agent_model_dispatch(v_run_ok,'call-ok-1');
+  if (v_dispatch->>'claimed')::boolean is not true then raise exception 'first dispatch claim must be granted: %',v_dispatch; end if;
+  v_result := public.dd_claim_governed_agent_model_dispatch(v_run_ok,'call-ok-1');
+  if (v_result->>'claimed')::boolean is not false or (v_result->>'skipped')::boolean is not true then
+    raise exception 'dispatch claim replay must be skipped: %',v_result;
+  end if;
   v_result := public.dd_reserve_governed_agent_model_call(v_run_ok,'call-ok-1',401,100,0.02,'TEST_PROVIDER','TEST_MODEL');
   if (v_result->>'authorized')::boolean is not false or v_result->>'reason'IS DISTINCT FROM'RESERVATION_KEY_PAYLOAD_MISMATCH' then
     raise exception 'reservation key reuse with a different payload must fail closed: %',v_result;
@@ -132,6 +141,11 @@ begin
   end if;
   select status into v_status from public.dd_agent_run_control where id=v_run_unknown;
   if v_statusIS DISTINCT FROM'PAUSED' then raise exception 'unknown estimate did not pause run: %',v_status; end if;
+
+  v_result := public.dd_reserve_governed_agent_model_call(v_run_exact,'call-cost-precision',10,10,0.0000001,'TEST_PROVIDER','TEST_MODEL');
+  if (v_result->>'authorized')::boolean is not false or v_result->>'reason' IS DISTINCT FROM 'COST_PRECISION_UNSUPPORTED' then
+    raise exception 'unsupported cost precision must be rejected before reservation: %',v_result;
+  end if;
 
   -- The model-call ceiling is independently enforced.
   insert into public.dd_agent_run_control(correlation_id,agent_key,stage_key,runtime_policy_key,status,started_at,last_activity_at)
@@ -195,6 +209,53 @@ begin
   if v_result->>'status'IS DISTINCT FROM'CIRCUIT_BROKEN' then raise exception 'completion must return a durable breaker result: %',v_result; end if;
   select status into v_status from public.dd_agent_run_control where id=v_run_turn_limit;
   if v_statusIS DISTINCT FROM'CIRCUIT_BROKEN' then raise exception 'completion breaker update did not persist: %',v_status; end if;
+
+  -- Zero counters do not authorize a model-free completion without explicit proof.
+  v_result := public.dd_complete_governed_agent_run(
+    v_run_unknown,'RESOURCE_GOVERNOR_MISSING_ESTIMATE','{}'::jsonb,'RESOURCE_TEST','MISSING_ESTIMATE_ZERO_COUNTERS',
+    '[]'::jsonb,0,0,0,null,null
+  );
+  if v_result->>'status' IS DISTINCT FROM 'PAUSED' or (v_result->>'authorized')::boolean is not false then
+    raise exception 'zero counters without model-free proof must remain held: %',v_result;
+  end if;
+
+  -- ENFORCE requires explicit tool-call and retry measurements when limits are configured.
+  insert into public.dd_agent_run_control(correlation_id,agent_key,stage_key,runtime_policy_key,status,resource_usage_status,started_at,last_activity_at)
+  values(gen_random_uuid(),v_agent_enforce,v_stage_enforce,v_policy_enforce,'RUNNING','WITHIN_LIMITS',clock_timestamp(),clock_timestamp())
+  returning id into v_run_missing_counts;
+  v_result := public.dd_complete_governed_agent_run(
+    v_run_missing_counts,'RESOURCE_GOVERNOR_MISSING_COUNTS','{}'::jsonb,'RESOURCE_TEST','MISSING_TOOL_RETRY_COUNTS',
+    '[]'::jsonb,1,null,0,null,null
+  );
+  if v_result->>'status' IS DISTINCT FROM 'PAUSED' or v_result->>'reason' IS DISTINCT FROM 'RESOURCE_TOOL_RETRY_MEASUREMENT_MISSING' then
+    raise exception 'missing configured tool/retry measurement must hold completion: %',v_result;
+  end if;
+
+  -- Two outstanding reservations prove that a confirmed settlement can be recorded after a breaker and policy retirement.
+  update public.dd_agent_runtime_policy set max_model_calls=2 where policy_key=v_policy_enforce;
+  insert into public.dd_agent_run_control(correlation_id,agent_key,stage_key,runtime_policy_key,status,started_at,last_activity_at)
+  values(gen_random_uuid(),v_agent_enforce,v_stage_enforce,v_policy_enforce,'RUNNING',clock_timestamp(),clock_timestamp())
+  returning id into v_run_post_break;
+  v_result := public.dd_reserve_governed_agent_model_call(v_run_post_break,'post-break-1',100,100,0.001,'TEST_PROVIDER','TEST_MODEL');
+  if (v_result->>'authorized')::boolean is not true then raise exception 'first post-break reservation failed: %',v_result; end if;
+  v_result := public.dd_reserve_governed_agent_model_call(v_run_post_break,'post-break-2',100,100,0.001,'TEST_PROVIDER','TEST_MODEL');
+  if (v_result->>'authorized')::boolean is not true then raise exception 'second post-break reservation failed: %',v_result; end if;
+  v_result := public.dd_claim_governed_agent_model_dispatch(v_run_post_break,'post-break-1');
+  if (v_result->>'claimed')::boolean is not true then raise exception 'first post-break dispatch claim failed: %',v_result; end if;
+  v_result := public.dd_claim_governed_agent_model_dispatch(v_run_post_break,'post-break-2');
+  if (v_result->>'claimed')::boolean is not true then raise exception 'second post-break dispatch claim failed: %',v_result; end if;
+  v_result := public.dd_record_governed_agent_model_usage(v_run_post_break,'post-break-1',900,200,0.01,'test-provider-usage');
+  if (v_result->>'accepted')::boolean is not false then raise exception 'first post-break settlement should trip breaker: %',v_result; end if;
+  select status into v_status from public.dd_agent_run_control where id=v_run_post_break;
+  if v_status IS DISTINCT FROM 'CIRCUIT_BROKEN' then raise exception 'first settlement did not break circuit: %',v_status; end if;
+  update public.dd_agent_runtime_policy set is_active=false where policy_key=v_policy_enforce;
+  v_result := public.dd_record_governed_agent_model_usage(v_run_post_break,'post-break-2',100,100,0.001,'test-provider-usage');
+  if (v_result->>'persisted')::boolean is not true then raise exception 'confirmed incurred usage must settle after breaker and policy retirement: %',v_result; end if;
+  select status into v_status from public.dd_agent_run_control where id=v_run_post_break;
+  if v_status IS DISTINCT FROM 'CIRCUIT_BROKEN' then raise exception 'late settlement must preserve terminal breaker state: %',v_status; end if;
+  v_result := public.dd_record_governed_agent_model_usage(v_run_post_break,'post-break-1',900,200,0.01,'test-provider-usage');
+  if (v_result->>'accepted')::boolean is not false then raise exception 'settlement replay must preserve rejected acceptance: %',v_result; end if;
+  update public.dd_agent_runtime_policy set is_active=true,max_model_calls=1 where policy_key=v_policy_enforce;
 
   -- Shadow mode records overruns without silently labelling them green or enforcing them.
   insert into public.dd_agent_run_control(correlation_id,agent_key,stage_key,runtime_policy_key,status,started_at,last_activity_at)
