@@ -166,11 +166,23 @@ begin
   v_result := public.dd_reserve_governed_agent_model_call(v_run_actual_unknown,'call-actual-unknown-1',100,100,0.001,'TEST_PROVIDER','TEST_MODEL');
   if (v_result->>'authorized')::boolean is not true then raise exception 'missing-usage test reservation should be authorized: %',v_result; end if;
   v_result := public.dd_record_governed_agent_model_usage(v_run_actual_unknown,'call-actual-unknown-1',null,null,null,'missing-provider-usage');
-  if (v_result->>'accepted')::boolean is not false or v_result->>'status'<>'UNKNOWN' then
-    raise exception 'missing actual usage must be rejected in ENFORCE mode: %',v_result;
+  if (v_result->>'accepted')::boolean is not false or (v_result->>'persisted')::boolean is not true or v_result->>'status'<>'UNKNOWN' then
+    raise exception 'missing actual usage must be durably persisted but not accepted in ENFORCE mode: %',v_result;
   end if;
   select status into v_status from public.dd_agent_run_control where id=v_run_actual_unknown;
   if v_status<>'PAUSED' then raise exception 'missing actual usage did not pause run: %',v_status; end if;
+
+  -- A persisted UNKNOWN receipt is not permission to complete an ENFORCE run.
+  -- The outstanding reservation remains visible even though no settled call is counted.
+  v_result := public.dd_complete_governed_agent_run(
+    v_run_actual_unknown,'RESOURCE_GOVERNOR_UNKNOWN_RECEIPT','{}'::jsonb,'RESOURCE_TEST','UNKNOWN_USAGE_TEST',
+    '[]'::jsonb,1,0,0,null,null
+  );
+  if v_result->>'status'<>'PAUSED' or (v_result->>'authorized')::boolean is not false then
+    raise exception 'completion must remain paused while an unknown reservation is outstanding: %',v_result;
+  end if;
+  select status into v_status from public.dd_agent_run_control where id=v_run_actual_unknown;
+  if v_status<>'PAUSED' then raise exception 'unknown-usage completion did not preserve paused state: %',v_status; end if;
 
   -- The completion breaker must persist its state rather than update and then raise (which rolls back).
   insert into public.dd_agent_run_control(correlation_id,agent_key,stage_key,runtime_policy_key,status,started_at,last_activity_at)
