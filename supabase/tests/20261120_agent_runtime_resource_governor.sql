@@ -15,6 +15,8 @@ declare
   v_run_unknown uuid;
   v_run_shadow uuid;
   v_run_shadow_unsettled uuid;
+  v_run_shadow_unknown uuid;
+  v_run_recon uuid;
   v_run_elapsed uuid;
   v_run_model_limit uuid;
   v_run_actual_over uuid;
@@ -186,10 +188,43 @@ begin
   v_dispatch := public.dd_claim_governed_agent_model_dispatch(v_run_equal_bound,'call-lower-bound-equal');
   if (v_dispatch->>'claimed')::boolean is not true then raise exception 'equal-bound dispatch claim failed: %',v_dispatch; end if;
   v_result := public.dd_record_governed_agent_model_usage(v_run_equal_bound,'call-lower-bound-equal',1000,null,0.001,'test-provider-usage');
-  if v_result->>'status' IS DISTINCT FROM 'UNKNOWN'
+  if v_result->>'status' IS DISTINCT FROM 'PARTIAL'
      or (v_result->>'complete')::boolean is not false
      or cardinality(array(select jsonb_array_elements_text(coalesce(v_result->'exceeded','[]'::jsonb))))>0 then
-    raise exception 'equality with missing output must remain incomplete rather than exceeded: %',v_result;
+    raise exception 'equality with missing output must remain PARTIAL rather than exceeded: %',v_result;
+  end if;
+
+  -- SHADOW usage status and reservation lifecycle are independent: UNKNOWN may still be RESERVED.
+  insert into public.dd_agent_run_control(correlation_id,agent_key,stage_key,runtime_policy_key,status,started_at,last_activity_at)
+  values(gen_random_uuid(),v_agent_shadow,v_stage_shadow,v_policy_shadow,'RUNNING',clock_timestamp(),clock_timestamp())
+  returning id into v_run_shadow_unknown;
+  v_result := public.dd_reserve_governed_agent_model_call(v_run_shadow_unknown,'shadow-unknown-reserved',null,null,null,'TEST_PROVIDER','TEST_MODEL');
+  if (v_result->>'authorized')::boolean is not true or v_result->>'status' IS DISTINCT FROM 'UNKNOWN' then
+    raise exception 'SHADOW unknown usage estimate should remain a RESERVED dispatch candidate: %',v_result;
+  end if;
+  v_dispatch := public.dd_claim_governed_agent_model_dispatch(v_run_shadow_unknown,'shadow-unknown-reserved');
+  if (v_dispatch->>'claimed')::boolean is not true then
+    raise exception 'SHADOW UNKNOWN measurement with RESERVED lifecycle must allow one dispatch: %',v_dispatch;
+  end if;
+
+  -- RECONCILIATION_REQUIRED is not dispatchable even if a receipt claims UNCLAIMED.
+  insert into public.dd_agent_run_control(correlation_id,agent_key,stage_key,runtime_policy_key,status,started_at,last_activity_at)
+  values(gen_random_uuid(),v_agent_shadow,v_stage_shadow,v_policy_shadow,'RUNNING',clock_timestamp(),clock_timestamp())
+  returning id into v_run_recon;
+  v_result := public.dd_reserve_governed_agent_model_call(v_run_recon,'shadow-reconciliation-required',100,100,0.001,'TEST_PROVIDER','TEST_MODEL');
+  if (v_result->>'authorized')::boolean is not true then raise exception 'reconciliation guard fixture reservation failed: %',v_result; end if;
+  update public.dd_agent_run_control
+  set resource_usage_receipts=jsonb_set(
+    resource_usage_receipts,
+    array['shadow-reconciliation-required','reservationState'],
+    '"RECONCILIATION_REQUIRED"'::jsonb,
+    true
+  )
+  where id=v_run_recon;
+  v_dispatch := public.dd_claim_governed_agent_model_dispatch(v_run_recon,'shadow-reconciliation-required');
+  if (v_dispatch->>'claimed')::boolean is true
+     or v_dispatch->>'reason' IS DISTINCT FROM 'RESERVATION_NOT_DISPATCHABLE' then
+    raise exception 'RECONCILIATION_REQUIRED reservation must not dispatch: %',v_dispatch;
   end if;
 
   -- The model-call ceiling is independently enforced.

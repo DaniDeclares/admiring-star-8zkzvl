@@ -369,7 +369,8 @@ begin
       'claimRef',v_receipt->>'dispatchClaimRef','retryAllowed',false
     );
   end if;
-  if coalesce(v_receipt->>'status','') not in ('RESERVED','UNKNOWN','EXCEEDED')
+  if coalesce(v_receipt->>'reservationState','') <> 'RESERVED'
+     or coalesce(v_receipt->>'dispatchStatus','') <> 'UNCLAIMED'
      or (coalesce(v_policy.resource_governance_mode,'SHADOW')='ENFORCE' and v_receipt->>'status' <> 'RESERVED') then
     return jsonb_build_object('claimed',false,'status','UNKNOWN','reason','RESERVATION_NOT_DISPATCHABLE','retryAllowed',false);
   end if;
@@ -514,13 +515,15 @@ begin
 
   if cardinality(v_invalid)>0 or cardinality(v_missing)>0 then
     v_resource_status := case
-      when cardinality(v_invalid)>0 then 'INVALID'
       when cardinality(v_exceeded)>0 then 'EXCEEDED'
+      when cardinality(v_invalid)>0 then 'INVALID'
+      when p_actual_input_tokens is not null or p_actual_output_tokens is not null or p_actual_cost_usd is not null then 'PARTIAL'
       else 'UNKNOWN'
     end;
     v_reason := case
-      when cardinality(v_invalid)>0 then 'RESOURCE_USAGE_INVALID'
       when cardinality(v_exceeded)>0 then 'RESOURCE_BUDGET_EXCEEDED'
+      when cardinality(v_invalid)>0 then 'RESOURCE_USAGE_INVALID'
+      when v_resource_status='PARTIAL' then 'RESOURCE_USAGE_PARTIAL'
       else 'RESOURCE_USAGE_UNKNOWN'
     end;
     v_receipt := v_receipt || jsonb_build_object(
@@ -767,6 +770,19 @@ begin
     v_resource_reason := 'RESOURCE_USAGE_UNVERIFIED';
   else
     v_resource_status := 'WITHIN_LIMITS';
+  end if;
+
+  if v_resource_status <> 'WITHIN_LIMITS' then
+    perform public.dd_record_agent_resource_reconciliation_attention(
+      p_run_id,
+      v_resource_status,
+      case
+        when v_resource_status='EXCEEDED' then 'AGENT_RESOURCE_BUDGET_EXCEEDED'
+        when v_mode='ENFORCE' then 'AGENT_RESOURCE_RUN_HELD'
+        else 'AGENT_RESOURCE_RUN_COMPLETED_NON_GREEN'
+      end,
+      jsonb_build_object('mode',v_mode,'reason',v_resource_reason,'decision',p_decision,'exceeded',to_jsonb(v_resource_exceeded))
+    );
   end if;
 
   if v_mode='ENFORCE' and (cardinality(v_resource_exceeded)>0 or v_run.resource_usage_status='EXCEEDED') then
