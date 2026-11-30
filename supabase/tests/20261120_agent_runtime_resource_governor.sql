@@ -19,6 +19,8 @@ declare
   v_run_model_limit uuid;
   v_run_actual_over uuid;
   v_run_actual_unknown uuid;
+  v_run_lower_bound uuid;
+  v_run_equal_bound uuid;
   v_run_turn_limit uuid;
   v_run_missing_counts uuid;
   v_run_post_break uuid;
@@ -152,6 +154,36 @@ begin
   v_result := public.dd_reserve_governed_agent_model_call(v_run_exact,'call-cost-precision',10,10,0.0000001,'TEST_PROVIDER','TEST_MODEL');
   if (v_result->>'authorized')::boolean is not false or v_result->>'reason' IS DISTINCT FROM 'COST_PRECISION_UNSUPPORTED' then
     raise exception 'unsupported cost precision must be rejected before reservation: %',v_result;
+  end if;
+
+  -- A known token lower bound can prove an overrun even when the other component is missing.
+  insert into public.dd_agent_run_control(correlation_id,agent_key,stage_key,runtime_policy_key,status,started_at,last_activity_at)
+  values(gen_random_uuid(),v_agent_enforce,v_stage_enforce,v_policy_enforce,'RUNNING',clock_timestamp(),clock_timestamp())
+  returning id into v_run_lower_bound;
+  v_result := public.dd_reserve_governed_agent_model_call(v_run_lower_bound,'call-lower-bound-over',100,100,0.001,'TEST_PROVIDER','TEST_MODEL');
+  v_dispatch := public.dd_claim_governed_agent_model_dispatch(v_run_lower_bound,'call-lower-bound-over');
+  if (v_dispatch->>'claimed')::boolean is not true then raise exception 'lower-bound dispatch claim failed: %',v_dispatch; end if;
+  v_result := public.dd_record_governed_agent_model_usage(v_run_lower_bound,'call-lower-bound-over',1001,null,0.001,'test-provider-usage');
+  if v_result->>'status' IS DISTINCT FROM 'EXCEEDED'
+     or (v_result->>'complete')::boolean is not false
+     or not (v_result->'exceeded' ? 'tokens') then
+    raise exception 'known token lower bound must prove overrun despite missing output tokens: %',v_result;
+  end if;
+  select status into v_status from public.dd_agent_run_control where id=v_run_lower_bound;
+  if v_status IS DISTINCT FROM 'CIRCUIT_BROKEN' then raise exception 'proven lower-bound overrun must break ENFORCE run: %',v_status; end if;
+
+  -- Equality at the ceiling with a missing component is incomplete, not exceeded.
+  insert into public.dd_agent_run_control(correlation_id,agent_key,stage_key,runtime_policy_key,status,started_at,last_activity_at)
+  values(gen_random_uuid(),v_agent_enforce,v_stage_enforce,v_policy_enforce,'RUNNING',clock_timestamp(),clock_timestamp())
+  returning id into v_run_equal_bound;
+  v_result := public.dd_reserve_governed_agent_model_call(v_run_equal_bound,'call-lower-bound-equal',100,100,0.001,'TEST_PROVIDER','TEST_MODEL');
+  v_dispatch := public.dd_claim_governed_agent_model_dispatch(v_run_equal_bound,'call-lower-bound-equal');
+  if (v_dispatch->>'claimed')::boolean is not true then raise exception 'equal-bound dispatch claim failed: %',v_dispatch; end if;
+  v_result := public.dd_record_governed_agent_model_usage(v_run_equal_bound,'call-lower-bound-equal',1000,null,0.001,'test-provider-usage');
+  if v_result->>'status' IS DISTINCT FROM 'UNKNOWN'
+     or (v_result->>'complete')::boolean is not false
+     or cardinality(array(select jsonb_array_elements_text(coalesce(v_result->'exceeded','[]'::jsonb))))>0 then
+    raise exception 'equality with missing output must remain incomplete rather than exceeded: %',v_result;
   end if;
 
   -- The model-call ceiling is independently enforced.
