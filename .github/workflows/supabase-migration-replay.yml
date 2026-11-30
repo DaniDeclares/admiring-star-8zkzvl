@@ -158,11 +158,12 @@ jobs:
           test -f "$RUNNER_TEMP/$completion_attention_migration"
           test ! -e "supabase/migrations/$completion_attention_migration"
           cp "$RUNNER_TEMP/$completion_attention_migration" "supabase/migrations/$completion_attention_migration"
-          echo "Hybrid replay plus clock, owner-review, resource-governor, resource-completion and overnight-soak candidates: $(ls supabase/migrations/*.sql | wc -l) files"
+          echo "Hybrid replay plus clock, owner-review, resource-governor, overnight-soak and completion-attention candidates: $(ls supabase/migrations/*.sql | wc -l) files"
           test -f "supabase/migrations/$clock_migration"
           test -f "supabase/migrations/$review_migration"
           test -f "supabase/migrations/$resource_migration"
           test -f "supabase/migrations/$soak_migration"
+          test -f "supabase/migrations/$completion_attention_migration"
 
       - name: Normalize provider staging guard formatting (replay workspace only)
         run: |
