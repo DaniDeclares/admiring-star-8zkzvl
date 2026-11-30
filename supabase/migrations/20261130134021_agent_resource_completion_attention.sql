@@ -75,7 +75,7 @@ declare
   v_max_model_calls integer;
   v_missing text[] := '{}';
   v_invalid text[] := '{}';
-  v_lower_bound_tokens bigint;
+  v_lower_bound_tokens numeric;
   v_exceeded text[] := '{}';
   v_resource_status text;
   v_reason text;
@@ -144,7 +144,7 @@ begin
   if p_actual_cost_usd is not null and p_actual_cost_usd < 0 then v_invalid := array_append(v_invalid,'cost_usd'); end if;
 
   -- Valid known token components form a lower bound even when another component is absent.
-  v_lower_bound_tokens := coalesce(p_actual_input_tokens,0) + coalesce(p_actual_output_tokens,0);
+  v_lower_bound_tokens := coalesce(p_actual_input_tokens,0)::numeric + coalesce(p_actual_output_tokens,0)::numeric;
   if cardinality(v_invalid)=0 and v_policy.token_budget is not null
      and v_lower_bound_tokens > v_policy.token_budget then
     v_exceeded := array_append(v_exceeded,'tokens');
