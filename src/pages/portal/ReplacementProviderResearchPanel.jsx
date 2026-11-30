@@ -8,7 +8,6 @@ function dateLabel(value) {
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? 'Date unavailable' : date.toLocaleString();
 }
-function gateLabel(ok, yes, no='Needs verification') { return ok ? yes : no; }
 function rateLabel(value) { if (value == null || value === '') return '—'; const n=Number(value); if (!Number.isFinite(n)) return '—'; return Math.round((n <= 1 ? n * 100 : n)) + '%'; }
 function insuranceLabel(provider, currentEvidence) {
   const status=String(provider.insurance_status || '').toUpperCase();
