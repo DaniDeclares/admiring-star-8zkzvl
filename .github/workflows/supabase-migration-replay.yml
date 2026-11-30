@@ -117,14 +117,18 @@ jobs:
           review_migration="20261030054901_20261028213000_owner_review_artifacts.sql"
           resource_migration="20261120213000_agent_runtime_resource_governor.sql"
           soak_migration="20261125140112_reconcile_overnight_soak_services_total.sql"
+          completion_attention_migration="20261130134021_agent_resource_completion_attention.sql"
           test -f "supabase/migrations/$clock_migration"
           test -f "supabase/migrations/$review_migration"
           test -f "supabase/migrations/$resource_migration"
           test -f "supabase/migrations/$soak_migration"
+          test -f "supabase/migrations/$completion_attention_migration"
+          test -f "supabase/migrations/$completion_attention_migration"
           cp "supabase/migrations/$clock_migration" "$RUNNER_TEMP/$clock_migration"
           cp "supabase/migrations/$review_migration" "$RUNNER_TEMP/$review_migration"
           cp "supabase/migrations/$resource_migration" "$RUNNER_TEMP/$resource_migration"
           cp "supabase/migrations/$soak_migration" "$RUNNER_TEMP/$soak_migration"
+          cp "supabase/migrations/$completion_attention_migration" "$RUNNER_TEMP/$completion_attention_migration"
           python3 scripts/assemble_production_replay_workspace.py . "$RUNNER_TEMP/replay-migrations" --legacy-cutoff 20260930140500 --report assembly-report.json
           rm -f supabase/migrations/*.sql
           cp "$RUNNER_TEMP"/replay-migrations/*.sql supabase/migrations/
@@ -149,7 +153,13 @@ jobs:
           test -f "$RUNNER_TEMP/$soak_migration"
           test ! -e "supabase/migrations/$soak_migration"
           cp "$RUNNER_TEMP/$soak_migration" "supabase/migrations/$soak_migration"
-          echo "Hybrid replay plus clock, owner-review, resource-governor and overnight-soak candidates: $(ls supabase/migrations/*.sql | wc -l) files"
+          # The follow-up completion-attention migration depends on the governor's
+          # receipt/dispatch schema and must replay after both candidate migrations.
+          # Keep it in the disposable replay only until its separate remote gate passes.
+          test -f "$RUNNER_TEMP/$completion_attention_migration"
+          test ! -e "supabase/migrations/$completion_attention_migration"
+          cp "$RUNNER_TEMP/$completion_attention_migration" "supabase/migrations/$completion_attention_migration"
+          echo "Hybrid replay plus clock, owner-review, resource-governor, overnight-soak and completion-attention candidates: $(ls supabase/migrations/*.sql | wc -l) files"
           test -f "supabase/migrations/$clock_migration"
           test -f "supabase/migrations/$review_migration"
           test -f "supabase/migrations/$resource_migration"
