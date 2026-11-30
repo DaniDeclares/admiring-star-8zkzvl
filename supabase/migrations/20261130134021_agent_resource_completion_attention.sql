@@ -335,6 +335,8 @@ as $function$
 declare
   v_run public.dd_agent_run_control%rowtype;
   v_policy public.dd_agent_runtime_policy%rowtype;
+  v_policy_active boolean;
+  v_mode text;
   v_receipt jsonb;
   v_claim_ref text;
 begin
@@ -348,16 +350,26 @@ begin
   if v_run.status <> 'RUNNING' then
     return jsonb_build_object('claimed',false,'status',v_run.status,'reason','RUN_NOT_RUNNING','retryAllowed',false);
   end if;
-  select * into v_policy
+  select is_active into v_policy_active
   from public.dd_agent_runtime_policy
-  where policy_key=v_run.runtime_policy_key and is_active=true;
-  if not found then
+  where policy_key=v_run.runtime_policy_key;
+  if not found or v_policy_active is not true then
     update public.dd_agent_run_control
     set status='PAUSED',resource_usage_status='UNKNOWN',
         breaker_reason='RUNTIME_POLICY_UNAVAILABLE',last_activity_at=clock_timestamp()
     where id=p_run_id;
     return jsonb_build_object('claimed',false,'status','UNKNOWN','reason','RUNTIME_POLICY_UNAVAILABLE','retryAllowed',false);
   end if;
+  if jsonb_typeof(v_run.runtime_policy_snapshot) <> 'object'
+     or v_run.runtime_policy_snapshot->>'policyKey' is distinct from v_run.runtime_policy_key then
+    update public.dd_agent_run_control
+    set status='PAUSED',resource_usage_status='UNKNOWN',
+        breaker_reason='RUNTIME_POLICY_SNAPSHOT_UNAVAILABLE',last_activity_at=clock_timestamp()
+    where id=p_run_id;
+    return jsonb_build_object('claimed',false,'status','UNKNOWN','reason','RUNTIME_POLICY_SNAPSHOT_UNAVAILABLE','retryAllowed',false);
+  end if;
+  v_policy := jsonb_populate_record(null::public.dd_agent_runtime_policy,v_run.runtime_policy_snapshot);
+  v_mode := coalesce(v_policy.resource_governance_mode,'SHADOW');
   v_receipt := coalesce(v_run.resource_usage_receipts,'{}'::jsonb) -> p_reservation_key;
   if v_receipt is null then
     return jsonb_build_object('claimed',false,'status','UNKNOWN','reason','RESERVATION_NOT_FOUND','retryAllowed',false);
@@ -371,7 +383,7 @@ begin
   end if;
   if coalesce(v_receipt->>'reservationState','') <> 'RESERVED'
      or coalesce(v_receipt->>'dispatchStatus','') <> 'UNCLAIMED'
-     or (coalesce(v_policy.resource_governance_mode,'SHADOW')='ENFORCE' and v_receipt->>'status' <> 'RESERVED') then
+     or (v_mode='ENFORCE' and v_receipt->>'status' <> 'RESERVED') then
     return jsonb_build_object('claimed',false,'status','UNKNOWN','reason','RESERVATION_NOT_DISPATCHABLE','retryAllowed',false);
   end if;
   v_claim_ref := gen_random_uuid()::text;
