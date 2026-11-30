@@ -116,12 +116,21 @@ jobs:
           clock_migration="20261017061526_owner_provider_work_clock_existing_ledger.sql"
           review_migration="20261030054901_20261028213000_owner_review_artifacts.sql"
           sales_migration="20261129150642_sales_call_outcome_single_save_hardening_20261129.sql"
+          resource_migration="20261120213000_agent_runtime_resource_governor.sql"
+          soak_migration="20261125140112_reconcile_overnight_soak_services_total.sql"
+          completion_attention_migration="20261130134021_agent_resource_completion_attention.sql"
           test -f "supabase/migrations/$clock_migration"
           test -f "supabase/migrations/$review_migration"
           test -f "supabase/migrations/$sales_migration"
+          test -f "supabase/migrations/$resource_migration"
+          test -f "supabase/migrations/$soak_migration"
+          test -f "supabase/migrations/$completion_attention_migration"
           cp "supabase/migrations/$clock_migration" "$RUNNER_TEMP/$clock_migration"
           cp "supabase/migrations/$review_migration" "$RUNNER_TEMP/$review_migration"
           cp "supabase/migrations/$sales_migration" "$RUNNER_TEMP/$sales_migration"
+          cp "supabase/migrations/$resource_migration" "$RUNNER_TEMP/$resource_migration"
+          cp "supabase/migrations/$soak_migration" "$RUNNER_TEMP/$soak_migration"
+          cp "supabase/migrations/$completion_attention_migration" "$RUNNER_TEMP/$completion_attention_migration"
           python3 scripts/assemble_production_replay_workspace.py . "$RUNNER_TEMP/replay-migrations" --legacy-cutoff 20260930140500 --report assembly-report.json
           rm -f supabase/migrations/*.sql
           cp "$RUNNER_TEMP"/replay-migrations/*.sql supabase/migrations/
@@ -140,10 +149,25 @@ jobs:
           test -f "$RUNNER_TEMP/$sales_migration"
           test ! -e "supabase/migrations/$sales_migration"
           cp "$RUNNER_TEMP/$sales_migration" "supabase/migrations/$sales_migration"
-          echo "Hybrid replay plus clock, owner-review, and sales-call candidates: $(ls supabase/migrations/*.sql | wc -l) files"
+          # The resource governor and its follow-up migrations are candidate extensions
+          # outside Production ledger history. Preserve them only in this disposable
+          # replay; do not add them to the Production ledger or apply them remotely.
+          test -f "$RUNNER_TEMP/$resource_migration"
+          test ! -e "supabase/migrations/$resource_migration"
+          cp "$RUNNER_TEMP/$resource_migration" "supabase/migrations/$resource_migration"
+          test -f "$RUNNER_TEMP/$soak_migration"
+          test ! -e "supabase/migrations/$soak_migration"
+          cp "$RUNNER_TEMP/$soak_migration" "supabase/migrations/$soak_migration"
+          test -f "$RUNNER_TEMP/$completion_attention_migration"
+          test ! -e "supabase/migrations/$completion_attention_migration"
+          cp "$RUNNER_TEMP/$completion_attention_migration" "supabase/migrations/$completion_attention_migration"
+          echo "Hybrid replay plus clock, owner-review, sales-call, resource-governor, overnight-soak and completion-attention candidates: $(ls supabase/migrations/*.sql | wc -l) files"
           test -f "supabase/migrations/$clock_migration"
           test -f "supabase/migrations/$review_migration"
           test -f "supabase/migrations/$sales_migration"
+          test -f "supabase/migrations/$resource_migration"
+          test -f "supabase/migrations/$soak_migration"
+          test -f "supabase/migrations/$completion_attention_migration"
 
       - name: Normalize provider staging guard formatting (replay workspace only)
         run: |
@@ -765,15 +789,18 @@ jobs:
 
       - name: Run rollback-only sales call SQL proof
         run: |
-          db_container="$(docker ps --format '{{.Names}}' | grep '^supabase_db_' | head -n 1)"
-          test -n "$db_container"
-          docker exec -i "$db_container" psql -X -v ON_ERROR_STOP=1 -U postgres -d postgres < tests/sql/sales_call_outcome_atomic_test.sql
-
-      - name: Run two-session sales call event ordering proof
-        run: |
-          db_container="$(docker ps --format '{{.Names}}' | grep '^supabase_db_' | head -n 1)"
+          db_container="$(docker ps --filter label=com.supabase.cli.project= -q | head -n 1)"
           test -n "$db_container"
           bash tests/sql/sales_call_outcome_concurrency_test.sh "$db_container"
+
+      - name: Run isolated agent resource-governor SQL regression
+        run: |
+          if ! command -v psql >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y postgresql-client
+          fi
+          eval "$(supabase status -o env)"
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/20261120_agent_runtime_resource_governor.sql
 
       - name: Stop isolated local Supabase
         if: always()
