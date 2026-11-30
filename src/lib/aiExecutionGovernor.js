@@ -75,8 +75,11 @@ export function evaluateResourceUsage({ route, usage = {} } = {}) {
   if (validUsageNumber(limits.totalTokens)) {
     if (metricValues.inputTokens === undefined || metricValues.inputTokens === null) missing.push('inputTokens');
     if (metricValues.outputTokens === undefined || metricValues.outputTokens === null) missing.push('outputTokens');
-    if (validUsageNumber(metricValues.inputTokens) && validUsageNumber(metricValues.outputTokens)) {
-      observed.totalTokens = metricValues.inputTokens + metricValues.outputTokens;
+    const knownTokenMeasurements = [metricValues.inputTokens, metricValues.outputTokens].filter(validUsageNumber);
+    if (knownTokenMeasurements.length) {
+      // The known sum is a lower bound. It can prove an overrun even when the
+      // other token component is missing; it cannot prove an in-budget result.
+      observed.totalTokens = knownTokenMeasurements.reduce((sum, value) => sum + value, 0);
       if (observed.totalTokens > limits.totalTokens) exceeded.push('totalTokens');
     }
   }
@@ -88,7 +91,7 @@ export function evaluateResourceUsage({ route, usage = {} } = {}) {
   }
   const status = exceeded.length ? 'EXCEEDED'
     : invalid.length ? 'INVALID'
-    : !route.resourceGovernance?.policyResolved || missing.length === requiredMetricCount ? 'UNKNOWN'
+    : !route.resourceGovernance?.policyResolved || requiredMetricCount === 0 || missing.length === requiredMetricCount ? 'UNKNOWN'
     : missing.length ? 'PARTIAL'
     : 'WITHIN_LIMITS';
   const mode = route.resourceGovernance?.mode || 'SHADOW';
@@ -106,7 +109,7 @@ export function evaluateResourceUsage({ route, usage = {} } = {}) {
     invalid: unique(invalid),
     limits,
     exceeded,
-    measurementComplete: missing.length === 0 && invalid.length === 0 && route.resourceGovernance?.policyResolved === true,
+    measurementComplete: requiredMetricCount > 0 && missing.length === 0 && invalid.length === 0 && route.resourceGovernance?.policyResolved === true,
     retryAllowed: false,
     nextAction,
   };

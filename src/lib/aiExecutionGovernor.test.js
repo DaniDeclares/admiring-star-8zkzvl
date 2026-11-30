@@ -180,3 +180,26 @@ describe('aiExecutionGovernor', () => {
     expect(route.resourceGovernance.invalidOverrides).toEqual(['token_budget', 'cost_budget_usd']);
   });
 });
+
+  test('proves token overrun from a known lower bound when the other token metric is missing', () => {
+    const route = routeExecutionTask({ kind: 'EXTRACT', authorityResolved: true, scopeBounded: true, runtimePolicy: runtimePolicy({ token_budget: 1000 }) });
+    const over = evaluateResourceUsage({ route, usage: { inputTokens: 1001 } });
+    expect(over).toEqual(expect.objectContaining({
+      status: 'EXCEEDED', exceeded: ['totalTokens'], observed: expect.objectContaining({ totalTokens: 1001 }),
+      missing: ['outputTokens'], measurementComplete: false,
+    }));
+    const equal = evaluateResourceUsage({ route, usage: { inputTokens: 1000 } });
+    expect(equal).toEqual(expect.objectContaining({
+      status: 'PARTIAL', exceeded: [], observed: expect.objectContaining({ totalTokens: 1000 }),
+      missing: ['outputTokens'], measurementComplete: false,
+    }));
+  });
+  test('does not call an unconfigured policy measurement set complete or within limits', () => {
+    const route = routeExecutionTask({ authorityResolved: true, runtimePolicy: runtimePolicy({
+      token_budget: null, max_model_calls: null, max_agent_turns: null, max_tool_calls: null,
+      max_retries: null, max_elapsed_seconds: null, cost_budget_usd: null,
+    }) });
+    expect(evaluateResourceUsage({ route, usage: {} })).toEqual(expect.objectContaining({
+      status: 'UNKNOWN', measurementComplete: false, nextAction: 'CONTINUE_WITH_USAGE_GAP',
+    }));
+  });

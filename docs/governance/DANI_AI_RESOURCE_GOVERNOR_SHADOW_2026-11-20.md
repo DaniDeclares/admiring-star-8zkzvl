@@ -17,7 +17,7 @@ Extends `src/lib/aiExecutionGovernor.js`, `src/lib/aiAssignedWorkerBridge.js`, a
 | General reasoning | 24,000 | 4,000 | 1 | 120 s |
 | Frontier review | 40,000 | 6,000 | 1 | 180 s |
 
-These are conservative starting hypotheses, not observed DANI usage distributions, vendor prices, model guarantees, or provider-enforced limits. Do not use them to forecast spend or rank vendors. Per-task overrides are accepted only for the known numeric resource fields and non-negative finite values. Cost is evaluated only when an authoritative task supplies `resourceLimits.costUsd`; no cost ceiling is invented. Runtime policy values remain authoritative.
+These are conservative starting hypotheses, not observed DANI usage distributions, vendor prices, model guarantees, or provider-enforced limits. Do not use them to forecast spend or rank vendors. Per-task overrides are accepted only for the known numeric resource fields and non-negative finite values. Task-local `resourceLimits.costUsd` is not an authoritative ceiling and is rejected as an override. Cost is evaluated against `runtimePolicy.cost_budget_usd`; no cost ceiling is invented when the pinned runtime policy has none. Runtime policy values remain authoritative.
 
 ## Measurement contract
 
@@ -50,7 +50,7 @@ Missing measurements are `UNKNOWN` or `PARTIAL`, never zero and never `WITHIN_LI
 - Unknown inference outcome is not equivalent to zero usage and is not evidence that inference never started.
 - A transport exception must not trigger an automatic retry or reservation release. The request may have reached the provider and incurred cost.
 - The current SQL does **not** expose a separate reservation-cancel/release function. Reservations are settled by confirmed usage recording. If the system later proves that inference was never dispatched, a narrowly authorized, idempotent cancellation path would be a separate reviewed change; do not simulate one by editing counters directly.
-- If actual usage exceeds the estimate, usage recording replaces the reservation with actual usage and the run is marked exceeded in `ENFORCE`. The run remains held/broken before claim or external action.
+- If actual usage exceeds the estimate, usage recording replaces the estimate with actual usage and compares the resulting aggregate run total with the pinned run budget. Exceeding an individual estimate alone does not trip the circuit; the aggregate total may remain `WITHIN_LIMITS`. In `ENFORCE`, only an actual aggregate policy overrun breaks the circuit.
 - If usage persistence fails after inference, the run remains held. Do not repeat inference to recover a missing receipt.
 
 ## Receipt persistence and integration proof
@@ -63,7 +63,7 @@ Repository call-site inspection on this branch found no non-test caller of `exec
 
 1. Keep existing policy rows in `SHADOW`; do not enable provider enforcement or change resource ceilings based on unverified estimates.
 2. On measured overrun, hold before claim/action, surface the receipt, and do not retry automatically.
-3. On missing/invalid usage or an inference exception, preserve the unknown state and hold; never label the run within limits or green.
+3. On measured overrun or missing/invalid usage in `SHADOW`, preserve a non-green receipt while the bridge may continue under existing action authority; never label it within limits or green. An inference exception holds in either mode because the provider outcome may be billable and uncertain.
 4. Preserve existing authorization, security, independent-review, release, and owner-approval gates.
 5. Promote only after the actual executor/provider adapter supports trustworthy normalized usage, bounded pre-inference estimates, reliable receipt persistence, exact-head tests and independent review pass, and the owner approves the specific bounded enforcement scope.
 

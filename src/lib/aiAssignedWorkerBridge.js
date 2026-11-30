@@ -122,7 +122,7 @@ export async function executeAssignedStep(input, adapters) {
   }
   // Normalize provider usage and persist it through the existing run-control adapter
   // before claim/action. Missing metrics remain unknown; no automatic retry occurs.
-  const measuredResourceReceipt=evaluateResourceUsage({route:executionRoute,usage:proposal.usage||{}});
+  const measuredResourceReceipt=evaluateResourceUsage({route:executionRoute,usage:proposal?.usage||{}});
   let durableResourceReceipt=null;
   let persistenceStatus=resourceReservation?.authorized===true?'RESERVATION_ONLY':resourceReservation?'REJECTED':'NOT_CONFIGURED';
   if (resourceReservation?.authorized===true && typeof adapters.recordResourceUsage==='function') {
@@ -130,7 +130,7 @@ export async function executeAssignedStep(input, adapters) {
       durableResourceReceipt=await adapters.recordResourceUsage({
         runId:runtimeRunId,
         reservationKey,
-        usage:proposal.usage||{},
+        usage:proposal?.usage||{},
         reservation:resourceReservation,
       });
       persistenceStatus=durableResourceReceipt?.persisted===true
@@ -139,7 +139,16 @@ export async function executeAssignedStep(input, adapters) {
     } catch {
       persistenceStatus='UNCONFIRMED';
       if (resourceMode==='ENFORCE') {
-        return {state:'HELD',reason:'RESOURCE_USAGE_RECEIPT_UNCONFIRMED',resourceReceipt:measuredResourceReceipt};
+        return {
+          state:'HELD',
+          reason:'RESOURCE_USAGE_RECEIPT_UNCONFIRMED',
+          resourceReceipt:{
+            ...measuredResourceReceipt,
+            persistenceStatus:'UNCONFIRMED',
+            reservationKey:hasResourceContext?reservationKey:null,
+            durableReceipt:durableResourceReceipt,
+          },
+        };
       }
     }
     if (resourceMode==='ENFORCE' && (durableResourceReceipt?.persisted!==true || durableResourceReceipt?.accepted!==true)) {

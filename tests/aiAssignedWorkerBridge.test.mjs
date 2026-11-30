@@ -317,3 +317,30 @@ test('model adapter exception holds when unknown usage persistence cannot be con
   assert.deepEqual(events,['reserve','model','record']);
   assert.deepEqual(h.calls,[]);
 });
+
+test('null model response is normalized and usage recording is attempted before the hold',async()=>{
+  const events=[];
+  const h=setup({
+    reserveResources:async()=>{events.push('reserve');return {authorized:true,status:'RESERVED'};},
+    routeModel:async()=>{events.push('model');return null;},
+    recordResourceUsage:async(args)=>{events.push('record');assert.deepEqual(args.usage,{});return {persisted:true,accepted:false,status:'UNKNOWN'};},
+  },{resource_governance_mode:'ENFORCE'});
+  const result=await executeAssignedStep(input,h.adapters);
+  assert.deepEqual(events,['reserve','model','record']);
+  assert.equal(result.state,'HELD');
+  assert.equal(result.reason,'RESOURCE_USAGE_UNVERIFIED');
+  assert.equal(result.resourceReceipt.status,'UNKNOWN');
+});
+test('settlement exception preserves reservation identity and unconfirmed receipt state',async()=>{
+  const h=setup({
+    reserveResources:async()=>({authorized:true,status:'RESERVED'}),
+    routeModel:async()=>({workerId:'file-qa',step:'Inspect existing file',usage:{inputTokens:1,outputTokens:1,modelCalls:1,toolCalls:0,retries:0,wallTimeMs:10,costUsd:0}}),
+    recordResourceUsage:async()=>{throw new Error('ledger unavailable');},
+  },{resource_governance_mode:'ENFORCE'});
+  const result=await executeAssignedStep(input,h.adapters);
+  assert.equal(result.state,'HELD');
+  assert.equal(result.reason,'RESOURCE_USAGE_RECEIPT_UNCONFIRMED');
+  assert.equal(result.resourceReceipt.reservationKey,'model-call-1');
+  assert.equal(result.resourceReceipt.persistenceStatus,'UNCONFIRMED');
+  assert.deepEqual(result.resourceReceipt.observed,{inputTokens:1,outputTokens:1,modelCalls:1,toolCalls:0,retries:0,wallTimeMs:10,costUsd:0,totalTokens:2});
+});
