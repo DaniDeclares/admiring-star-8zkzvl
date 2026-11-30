@@ -71,7 +71,7 @@ function capabilityEvidence(provider, docs, requiredKey, jobStart, hard, verify)
       const credentialDocs = linked.filter(doc => /license|credential|certification|permit/i.test(doc.document_type || ''));
       if (!credentialDocs.length) {
         addUnique(hard, 'A required license/credential document is missing for this capability.');
-      } else if (credentialDocs.some(doc => status(doc.verification_status) === 'EXPIRED' || (time(doc.expiration_date || doc.expires_at) !== null && jobStart !== null && time(doc.expiration_date || doc.expires_at) < jobStart))) {
+      } else if (credentialDocs.some(doc => status(doc.verification_status) === 'EXPIRED' || expiredBeforeJob(doc.expiration_date || doc.expires_at, jobStart))) {
         addUnique(hard, 'A required license/credential is expired before the scheduled job window.');
       } else if (!credentialDocs.some(doc => currentDocument(doc, jobStart))) {
         addUnique(verify, 'A required license/credential exists but its verification is missing, stale, or incomplete.');
@@ -91,7 +91,6 @@ function insuranceEvidence(provider, docs, jobStart, hard, verify) {
     status(doc.verification_status) === 'EXPIRED' || expiredBeforeJob(doc.expiration_date || doc.expires_at, jobStart)
   );
   const appStatus = status(app.insurance_status);
-  const orgStatus = status(org.compliance_status);
 
   if (appStatus === 'NOT_REQUIRED') return;
   if (expiredBeforeJob(readinessExpiryValue, jobStart) || (expiredDocs.length && !currentDocs.length)) {
@@ -102,7 +101,7 @@ function insuranceEvidence(provider, docs, jobStart, hard, verify) {
     }
     return;
   }
-  if (appStatus === 'REJECTED' || appStatus === 'EXPIRED' || orgStatus === 'REJECTED') {
+  if (appStatus === 'REJECTED' || appStatus === 'EXPIRED') {
     addUnique(hard, 'Insurance or provider compliance is explicitly rejected/expired.');
     return;
   }
@@ -118,6 +117,16 @@ function insuranceEvidence(provider, docs, jobStart, hard, verify) {
 }
 
 function applicationRequirements(provider, hard, verify) {
+  const org = provider.organization;
+  if (!org) {
+    addUnique(verify, 'Provider organization record is missing or not linked.');
+  } else {
+    if (org.is_active === false) addUnique(hard, 'Provider organization is inactive.');
+    else if (org.is_active !== true) addUnique(verify, 'Provider organization active status is unconfirmed.');
+    const orgCompliance = status(org.compliance_status);
+    if (FAIL.has(orgCompliance)) addUnique(hard, 'Provider organization compliance has a known failed/rejected state.');
+    else if (orgCompliance !== 'VERIFIED') addUnique(verify, 'Provider organization compliance is not currently VERIFIED.');
+  }
   const app = provider.application;
   if (!app) {
     addUnique(hard, 'No provider application record is linked to this active provider.');

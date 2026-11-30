@@ -65,6 +65,11 @@ function CandidateCard({ candidate, disposition, onDispositionChange }) {
           <small>Exact scheduled-window confirmation: {candidate.evaluation.exactWindowConfirmed ? 'Confirmed' : 'Not confirmed'}</small>
         </div>
         <div>
+          <strong>Organization eligibility</strong>
+          <div>{candidate.organization ? (candidate.organization.is_active === true ? 'Active' : candidate.organization.is_active === false ? 'Inactive' : 'Unconfirmed') : 'Organization record missing'}</div>
+          <small>Compliance: {candidate.organization?.compliance_status || 'Not verified'}</small>
+        </div>
+        <div>
           <strong>Service coverage</strong>
           <div>{candidate.application?.service_area || candidate.organization?.service_cluster || 'Not recorded'}</div>
           <small>{candidate.application?.service_radius_miles ? candidate.application.service_radius_miles + ' mile radius' : 'Radius not recorded'}</small>

@@ -18,7 +18,7 @@ const provider = overrides => ({
   provider_code: 'P-001',
   is_active: true,
   updated_at: '2026-11-30T12:00:00.000Z',
-  organization: { id: 'org-1', insurance_expiry: null, updated_at: '2026-11-30T12:00:00.000Z' },
+  organization: { id: 'org-1', is_active: true, compliance_status: 'VERIFIED', insurance_expiry: null, updated_at: '2026-11-30T12:00:00.000Z' },
   application: {
     id: 'app-1',
     application_status: 'ACTIVE',
@@ -73,6 +73,33 @@ describe('replacement provider gate-first evaluation', () => {
     const result = evaluateReplacementCandidate({ job, provider: candidate, requiredCapabilityKey: 'ELECTRICAL' });
     expect(result.bucket).toBe(PROVIDER_RESEARCH_BUCKETS.DOES_NOT_MEET);
     expect(result.hardBlockers.join(' ')).toMatch(/credential document is missing/);
+  });
+
+  test('date-only credential expiry on the job calendar day is not treated as expired at midnight', () => {
+    const sameDayJob = { ...job, scheduled_start: '2026-12-02T22:00:00.000Z', scheduled_end: '2026-12-03T00:00:00.000Z' };
+    const candidate = provider({
+      applicationCapabilities: [{ id: 'cap-licensed', capability_key: 'ELECTRICAL', authorization_status: 'AUTHORIZED', evidence_status: 'VERIFIED', requirement_status: 'VERIFIED', requires_license: true }],
+      providerCapabilities: [{ capability_key: 'ELECTRICAL', is_authorized: true }],
+      documents: [{ id: 'license-1', capability_id: 'cap-licensed', document_type: 'LICENSE', verification_status: 'VERIFIED', uploaded_at: '2026-11-01T00:00:00Z', verified_at: '2026-11-02T00:00:00Z', expiration_date: '2026-12-02' }],
+    });
+    const result = evaluateReplacementCandidate({ job: sameDayJob, provider: candidate, requiredCapabilityKey: 'ELECTRICAL' });
+    expect(result.hardBlockers.join(' ')).not.toMatch(/credential is expired/);
+    expect(result.bucket).toBe(PROVIDER_RESEARCH_BUCKETS.NEEDS_VERIFICATION);
+  });
+
+  test('inactive organization is a known mandatory failure', () => {
+    const candidate = provider({ organization: { id: 'org-1', is_active: false, compliance_status: 'VERIFIED' } });
+    const result = evaluateReplacementCandidate({ job, provider: candidate, requiredCapabilityKey: 'HOUSE_CLEANING' });
+    expect(result.bucket).toBe(PROVIDER_RESEARCH_BUCKETS.DOES_NOT_MEET);
+    expect(result.hardBlockers.join(' ')).toMatch(/organization is inactive/);
+  });
+
+  test('organization compliance other than VERIFIED requires verification', () => {
+    const candidate = provider({ organization: { id: 'org-1', is_active: true, compliance_status: 'PENDING' } });
+    const result = evaluateReplacementCandidate({ job, provider: candidate, requiredCapabilityKey: 'HOUSE_CLEANING' });
+    expect(result.bucket).toBe(PROVIDER_RESEARCH_BUCKETS.NEEDS_VERIFICATION);
+    expect(result.hardBlockers).toHaveLength(0);
+    expect(result.verificationItems.join(' ')).toMatch(/organization compliance is not currently VERIFIED/);
   });
 
   test('conflicting current and expired insurance records require verification, not a false fail or pass', () => {
