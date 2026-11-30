@@ -163,7 +163,10 @@ begin
   v_result := public.dd_reserve_governed_agent_model_call(v_run_lower_bound,'call-lower-bound-over',100,100,0.001,'TEST_PROVIDER','TEST_MODEL');
   v_dispatch := public.dd_claim_governed_agent_model_dispatch(v_run_lower_bound,'call-lower-bound-over');
   if (v_dispatch->>'claimed')::boolean is not true then raise exception 'lower-bound dispatch claim failed: %',v_dispatch; end if;
+  -- Changing the live row after reservation must not change the pinned 1,000-token ceiling.
+  update public.dd_agent_runtime_policy set token_budget=5000 where policy_key=v_policy_enforce;
   v_result := public.dd_record_governed_agent_model_usage(v_run_lower_bound,'call-lower-bound-over',1001,null,0.001,'test-provider-usage');
+  update public.dd_agent_runtime_policy set token_budget=1000 where policy_key=v_policy_enforce;
   if v_result->>'status' IS DISTINCT FROM 'EXCEEDED'
      or (v_result->>'complete')::boolean is not false
      or not (v_result->'exceeded' ? 'tokens') then

@@ -65,6 +65,11 @@ declare
   v_run public.dd_agent_run_control%rowtype;
   v_policy public.dd_agent_runtime_policy%rowtype;
   v_receipt jsonb;
+  v_policy_snapshot jsonb;
+  v_policy_token_budget integer;
+  v_policy_cost_budget numeric;
+  v_policy_max_elapsed_seconds integer;
+  v_policy_max_model_calls integer;
   v_mode text;
   v_estimated_input bigint;
   v_estimated_output bigint;
@@ -107,18 +112,40 @@ begin
     );
   end if;
 
-  select * into v_policy
-  from public.dd_agent_runtime_policy
-  where policy_key=v_run.runtime_policy_key;
-  if not found then
-    if v_run.status not in ('COMPLETED','CIRCUIT_BROKEN') then
-      update public.dd_agent_run_control
-      set status='PAUSED',resource_usage_status='UNKNOWN',breaker_reason='RUNTIME_POLICY_UNAVAILABLE',last_activity_at=clock_timestamp()
-      where id=p_run_id;
-    end if;
-    return jsonb_build_object('accepted',false,'status','UNKNOWN','reason','RUNTIME_POLICY_UNAVAILABLE','runStatus',v_run.status,'retryAllowed',false);
+  -- Settlement uses the immutable policy/ceiling snapshot captured by reservation.
+  v_policy_snapshot := v_receipt->'policySnapshot';
+  if jsonb_typeof(v_policy_snapshot) <> 'object'
+     or v_policy_snapshot->>'policyKey' is distinct from v_run.runtime_policy_key then
+    v_receipt := v_receipt || jsonb_build_object(
+      'status','UNKNOWN','actualInputTokens',p_actual_input_tokens,
+      'actualOutputTokens',p_actual_output_tokens,'actualCostUsd',p_actual_cost_usd,
+      'usageSource',p_usage_source,'accepted',false,'complete',false,
+      'reservationState','RECONCILIATION_REQUIRED',
+      'inferenceStatus',case when p_usage_source='INFERENCE_OUTCOME_UNKNOWN' then 'UNKNOWN' else 'COMPLETED' end,
+      'reason','PINNED_POLICY_SNAPSHOT_UNAVAILABLE','recordedAt',clock_timestamp()
+    );
+    update public.dd_agent_run_control
+    set resource_usage_receipts=jsonb_set(coalesce(resource_usage_receipts,'{}'::jsonb),array[p_reservation_key],v_receipt,true),
+        status=case when v_run.status in ('COMPLETED','CIRCUIT_BROKEN') then status else 'PAUSED' end,
+        resource_usage_status=case when v_run.status in ('COMPLETED','CIRCUIT_BROKEN') then resource_usage_status else 'UNKNOWN' end,
+        breaker_reason=case when v_run.status in ('COMPLETED','CIRCUIT_BROKEN') then breaker_reason else 'PINNED_POLICY_SNAPSHOT_UNAVAILABLE' end,
+        last_activity_at=clock_timestamp()
+    where id=p_run_id;
+    perform public.dd_record_agent_resource_reconciliation_attention(
+      p_run_id,'UNKNOWN','AGENT_RESOURCE_POLICY_SNAPSHOT_MISSING',
+      jsonb_build_object('reservation_key',p_reservation_key,'usage_source',p_usage_source)
+    );
+    return jsonb_build_object(
+      'persisted',true,'accepted',false,'complete',false,
+      'reservationState','RECONCILIATION_REQUIRED','status','UNKNOWN',
+      'reason','PINNED_POLICY_SNAPSHOT_UNAVAILABLE','retryAllowed',false
+    );
   end if;
-  v_mode := coalesce(v_policy.resource_governance_mode,'SHADOW');
+  v_mode := coalesce(v_policy_snapshot->>'mode','SHADOW');
+  v_policy_token_budget := nullif(v_policy_snapshot->>'tokenBudget','')::integer;
+  v_policy_cost_budget := nullif(v_policy_snapshot->>'costBudgetUsd','')::numeric;
+  v_policy_max_elapsed_seconds := nullif(v_policy_snapshot->>'maxElapsedSeconds','')::integer;
+  v_policy_max_model_calls := nullif(v_policy_snapshot->>'maxModelCalls','')::integer;
   if v_run.reserved_model_calls<=0 then
     update public.dd_agent_run_control
     set status=case when v_mode='ENFORCE' and v_run.status not in ('COMPLETED','CIRCUIT_BROKEN') then 'PAUSED' else status end,
@@ -138,15 +165,15 @@ begin
 
   if p_actual_input_tokens is null then v_missing := array_append(v_missing,'input_tokens'); end if;
   if p_actual_output_tokens is null then v_missing := array_append(v_missing,'output_tokens'); end if;
-  if p_actual_cost_usd is null and v_policy.cost_budget_usd is not null then v_missing := array_append(v_missing,'cost_usd'); end if;
+  if p_actual_cost_usd is null and v_policy_cost_budget is not null then v_missing := array_append(v_missing,'cost_usd'); end if;
   if p_actual_input_tokens is not null and p_actual_input_tokens < 0 then v_invalid := array_append(v_invalid,'input_tokens'); end if;
   if p_actual_output_tokens is not null and p_actual_output_tokens < 0 then v_invalid := array_append(v_invalid,'output_tokens'); end if;
   if p_actual_cost_usd is not null and p_actual_cost_usd < 0 then v_invalid := array_append(v_invalid,'cost_usd'); end if;
 
   -- Valid known token components form a lower bound even when another component is absent.
   v_lower_bound_tokens := coalesce(p_actual_input_tokens,0)::numeric + coalesce(p_actual_output_tokens,0)::numeric;
-  if cardinality(v_invalid)=0 and v_policy.token_budget is not null
-     and v_lower_bound_tokens > v_policy.token_budget then
+  if cardinality(v_invalid)=0 and v_policy_token_budget is not null
+     and v_lower_bound_tokens > v_policy_token_budget then
     v_exceeded := array_append(v_exceeded,'tokens');
   end if;
 
@@ -235,10 +262,10 @@ begin
   v_elapsed_seconds := greatest(0,floor(extract(epoch from clock_timestamp()-v_run.started_at))::integer);
   v_max_model_calls := coalesce(v_policy.max_model_calls,v_policy.max_agent_turns);
 
-  if v_elapsed_seconds > v_policy.max_elapsed_seconds then v_exceeded := array_append(v_exceeded,'elapsed_seconds'); end if;
-  if v_run.model_calls_used + 1 + greatest(v_run.reserved_model_calls-1,0) > v_max_model_calls then v_exceeded := array_append(v_exceeded,'model_calls'); end if;
-  if v_policy.token_budget is not null and v_total_tokens > v_policy.token_budget then v_exceeded := array_append(v_exceeded,'tokens'); end if;
-  if v_policy.cost_budget_usd is not null and v_total_cost > v_policy.cost_budget_usd then v_exceeded := array_append(v_exceeded,'cost_usd'); end if;
+  if v_policy_max_elapsed_seconds is not null and v_elapsed_seconds > v_policy_max_elapsed_seconds then v_exceeded := array_append(v_exceeded,'elapsed_seconds'); end if;
+  if v_run.model_calls_used + 1 + greatest(v_run.reserved_model_calls-1,0) > coalesce(v_policy_max_model_calls,0) then v_exceeded := array_append(v_exceeded,'model_calls'); end if;
+  if v_policy_token_budget is not null and v_total_tokens > v_policy_token_budget then v_exceeded := array_append(v_exceeded,'tokens'); end if;
+  if v_policy_cost_budget is not null and v_total_cost > v_policy_cost_budget then v_exceeded := array_append(v_exceeded,'cost_usd'); end if;
 
   if cardinality(v_exceeded)>0 then
     v_resource_status := 'EXCEEDED';
@@ -350,6 +377,10 @@ begin
   if coalesce(p_turns_used,0) > v_policy.max_agent_turns
      or (p_tool_calls_used is not null and p_tool_calls_used > v_policy.max_tool_calls)
      or (p_retries_used is not null and p_retries_used > v_policy.max_retries) then
+    perform public.dd_record_agent_resource_reconciliation_attention(
+      p_run_id,'EXCEEDED','AGENT_RESOURCE_RUNTIME_BUDGET_EXCEEDED',
+      jsonb_build_object('turns_used',p_turns_used,'tool_calls_used',p_tool_calls_used,'retries_used',p_retries_used)
+    );
     update public.dd_agent_run_control
     set status='CIRCUIT_BROKEN',breaker_reason='RUNTIME_BUDGET_EXCEEDED',
         turns_used=coalesce(p_turns_used,0),tool_calls_used=coalesce(p_tool_calls_used,0),retries_used=coalesce(p_retries_used,0),
@@ -362,6 +393,10 @@ begin
        (v_policy.max_tool_calls is not null and p_tool_calls_used is null)
        or (v_policy.max_retries is not null and p_retries_used is null)
      ) then
+    perform public.dd_record_agent_resource_reconciliation_attention(
+      p_run_id,'UNKNOWN','AGENT_RESOURCE_TOOL_RETRY_MEASUREMENT_MISSING',
+      jsonb_build_object('missing_tool_calls',p_tool_calls_used is null,'missing_retries',p_retries_used is null)
+    );
     update public.dd_agent_run_control
     set status='PAUSED',resource_usage_status='UNKNOWN',
         breaker_reason='RESOURCE_TOOL_RETRY_MEASUREMENT_MISSING',
@@ -401,6 +436,10 @@ begin
   end if;
 
   if v_mode='ENFORCE' and (cardinality(v_resource_exceeded)>0 or v_run.resource_usage_status='EXCEEDED') then
+    perform public.dd_record_agent_resource_reconciliation_attention(
+      p_run_id,'EXCEEDED','AGENT_RESOURCE_BUDGET_EXCEEDED',
+      jsonb_build_object('exceeded',to_jsonb(v_resource_exceeded))
+    );
     update public.dd_agent_run_control
     set status='CIRCUIT_BROKEN',resource_usage_status='EXCEEDED',
         breaker_reason=v_resource_reason,turns_used=coalesce(p_turns_used,0),
@@ -417,6 +456,15 @@ begin
        or v_run.reserved_cost_usd>0
        or v_resource_status in ('UNKNOWN','RESERVED','PARTIAL','INVALID')
      ) then
+    perform public.dd_record_agent_resource_reconciliation_attention(
+      p_run_id,v_resource_status,'AGENT_RESOURCE_USAGE_RECONCILIATION_REQUIRED',
+      jsonb_build_object(
+        'reserved_model_calls',v_run.reserved_model_calls,
+        'reserved_input_tokens',v_run.reserved_input_tokens,
+        'reserved_output_tokens',v_run.reserved_output_tokens,
+        'reserved_cost_usd',v_run.reserved_cost_usd
+      )
+    );
     update public.dd_agent_run_control
     set status='PAUSED',resource_usage_status=v_resource_status,
         breaker_reason=coalesce(v_resource_reason,'RESOURCE_USAGE_UNVERIFIED'),
@@ -424,6 +472,18 @@ begin
         last_activity_at=clock_timestamp()
     where id=p_run_id;
     return jsonb_build_object('status','PAUSED','authorized',false,'reason',coalesce(v_resource_reason,'RESOURCE_USAGE_UNVERIFIED'),'resourceStatus',v_resource_status,'retryAllowed',false);
+  end if;
+
+  if v_mode='SHADOW' and v_resource_status <> 'WITHIN_LIMITS' then
+    perform public.dd_record_agent_resource_reconciliation_attention(
+      p_run_id,v_resource_status,'AGENT_RESOURCE_RUN_COMPLETED_NON_GREEN',
+      jsonb_build_object(
+        'reserved_model_calls',v_run.reserved_model_calls,
+        'reserved_input_tokens',v_run.reserved_input_tokens,
+        'reserved_output_tokens',v_run.reserved_output_tokens,
+        'reserved_cost_usd',v_run.reserved_cost_usd
+      )
+    );
   end if;
 
   if p_handoff_target_stage is not null then
