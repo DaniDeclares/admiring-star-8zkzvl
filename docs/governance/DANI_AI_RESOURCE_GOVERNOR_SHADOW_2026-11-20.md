@@ -44,7 +44,7 @@ Missing measurements are `UNKNOWN` or `PARTIAL`, never zero and never `WITHIN_LI
 
 ## Failure, idempotency, and cleanup invariants
 
-- A reservation key is idempotent: a repeated key returns its existing receipt and does not create a second reservation.
+- A reservation key is idempotent only for the same request payload: an identical repeat returns its existing receipt without creating a second reservation; reuse with different estimates, provider, or model is rejected as `RESERVATION_KEY_PAYLOAD_MISMATCH` and leaves the original reservation unchanged.
 - The run-control row is locked during reservation and usage recording, serializing concurrent reservations/settlements for that run.
 - A usage receipt already marked `RECORDED` is not counted twice.
 - Unknown inference outcome is not equivalent to zero usage and is not evidence that inference never started.
@@ -70,7 +70,7 @@ Repository call-site inspection on this branch found no non-test caller of `exec
 ## Proof required
 
 1. Run existing and new governor tests and bridge behavioral tests at the exact branch head.
-2. Cover missing, partial, invalid, exact-limit, overrun-before-claim, adapter exception, unknown receipt persistence failure, idempotency, concurrent reservation, no-retry, and receipt propagation.
+2. Cover missing, partial, invalid, exact-limit, overrun-before-claim, adapter exception, unknown receipt persistence failure, identical and mismatched idempotency-key reuse, concurrent reservation, no-retry, and receipt propagation. The SQL fixture now explicitly checks exact token/cost limits and mismatched key reuse.
 3. Identify the real executor and model adapter; verify normalization and provider-side cap semantics from its implementation or provider response, not from model-generated text.
 4. Verify the existing authoritative completion/delivery path retains resource measurements and remains owner-retrievable.
 5. Independently review policy values, SQL security/privileges, locking, settlement, and failure handling.
