@@ -36,6 +36,7 @@ test('SHADOW blocks model dispatch when configured reservation identity is incom
   for (const missingField of ['runtimeRunId','resourceReservationKey']) {
     let modelCalls=0;
     const h=setup({
+      reserveResources:async()=>({authorized:true,status:'RESERVED'}),
       recover:async()=>{
         const current={...input,status:'READY',approved:true,revision:'r1',
           runtimeRunId:'runtime-run-1',resourceReservationKey:'model-call-1',
