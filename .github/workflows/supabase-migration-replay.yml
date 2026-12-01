@@ -115,16 +115,19 @@ jobs:
           # appending the candidate, CI could pass without executing its DDL.
           clock_migration="20261017061526_owner_provider_work_clock_existing_ledger.sql"
           review_migration="20261030054901_20261028213000_owner_review_artifacts.sql"
+          sales_migration="20261129150642_sales_call_outcome_single_save_hardening_20261129.sql"
           resource_migration="20261120213000_agent_runtime_resource_governor.sql"
           soak_migration="20261125140112_reconcile_overnight_soak_services_total.sql"
           completion_attention_migration="20261130134021_agent_resource_completion_attention.sql"
           test -f "supabase/migrations/$clock_migration"
           test -f "supabase/migrations/$review_migration"
+          test -f "supabase/migrations/$sales_migration"
           test -f "supabase/migrations/$resource_migration"
           test -f "supabase/migrations/$soak_migration"
           test -f "supabase/migrations/$completion_attention_migration"
           cp "supabase/migrations/$clock_migration" "$RUNNER_TEMP/$clock_migration"
           cp "supabase/migrations/$review_migration" "$RUNNER_TEMP/$review_migration"
+          cp "supabase/migrations/$sales_migration" "$RUNNER_TEMP/$sales_migration"
           cp "supabase/migrations/$resource_migration" "$RUNNER_TEMP/$resource_migration"
           cp "supabase/migrations/$soak_migration" "$RUNNER_TEMP/$soak_migration"
           cp "supabase/migrations/$completion_attention_migration" "$RUNNER_TEMP/$completion_attention_migration"
@@ -140,27 +143,28 @@ jobs:
           test -f "$RUNNER_TEMP/$review_migration"
           test ! -e "supabase/migrations/$review_migration"
           cp "$RUNNER_TEMP/$review_migration" "supabase/migrations/$review_migration"
-          # The resource governor is a candidate extension to the existing agent
-          # runtime. Preserve it in this disposable replay so CI executes its DDL
-          # without adding it to the Production migration ledger or applying it remotely.
+          # This PR's additive sales-call migration is not Production ledger history.
+          # Preserve it explicitly so the clean local replay and SQL proofs execute
+          # the exact candidate DDL instead of testing a schema without the RPC.
+          test -f "$RUNNER_TEMP/$sales_migration"
+          test ! -e "supabase/migrations/$sales_migration"
+          cp "$RUNNER_TEMP/$sales_migration" "supabase/migrations/$sales_migration"
+          # The resource governor and its follow-up migrations are candidate extensions
+          # outside Production ledger history. Preserve them only in this disposable
+          # replay; do not add them to the Production ledger or apply them remotely.
           test -f "$RUNNER_TEMP/$resource_migration"
           test ! -e "supabase/migrations/$resource_migration"
           cp "$RUNNER_TEMP/$resource_migration" "supabase/migrations/$resource_migration"
-          # Main's overnight-soak reconciliation is also outside the Production
-          # ledger lineage. Replay it after the governor candidates in this isolated
-          # workspace; never add it to the Production ledger or apply it remotely.
           test -f "$RUNNER_TEMP/$soak_migration"
           test ! -e "supabase/migrations/$soak_migration"
           cp "$RUNNER_TEMP/$soak_migration" "supabase/migrations/$soak_migration"
-          # The follow-up completion-attention migration depends on the governor's
-          # receipt/dispatch schema and must replay after both candidate migrations.
-          # Keep it in the disposable replay only until its separate remote gate passes.
           test -f "$RUNNER_TEMP/$completion_attention_migration"
           test ! -e "supabase/migrations/$completion_attention_migration"
           cp "$RUNNER_TEMP/$completion_attention_migration" "supabase/migrations/$completion_attention_migration"
-          echo "Hybrid replay plus clock, owner-review, resource-governor, overnight-soak and completion-attention candidates: $(ls supabase/migrations/*.sql | wc -l) files"
+          echo "Hybrid replay plus clock, owner-review, sales-call, resource-governor, overnight-soak and completion-attention candidates: $(ls supabase/migrations/*.sql | wc -l) files"
           test -f "supabase/migrations/$clock_migration"
           test -f "supabase/migrations/$review_migration"
+          test -f "supabase/migrations/$sales_migration"
           test -f "supabase/migrations/$resource_migration"
           test -f "supabase/migrations/$soak_migration"
           test -f "supabase/migrations/$completion_attention_migration"
@@ -782,6 +786,19 @@ jobs:
 
       - name: Replay migrations from scratch without seed data
         run: supabase db reset --no-seed
+
+      - name: Run rollback-only sales call SQL proofs
+        run: |
+          # The concurrency proof selects and validates the unique local Supabase DB container.
+          bash tests/sql/sales_call_outcome_concurrency_test.sh
+
+          mapfile -t db_containers < <(docker ps --format '{{.Names}}' | grep '^supabase_db_' || true)
+          if [[ "${#db_containers[@]}" -ne 1 ]]; then
+            printf 'Expected exactly one local Supabase database container for atomic proof; found %s\n' "${#db_containers[@]}" >&2
+            exit 1
+          fi
+          docker exec -i "${db_containers[0]}" psql -X -v ON_ERROR_STOP=1 -U postgres -d postgres \
+            < tests/sql/sales_call_outcome_atomic_test.sql
 
       - name: Run isolated agent resource-governor SQL regression
         run: |
