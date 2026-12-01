@@ -45,15 +45,15 @@ BEGIN
   SELECT
     current_date,
     q.division,
-    channel_code,
+    channels.channel_code,
     count(*),
     count(*) FILTER (WHERE q.evidence_count >= q.evidence_target),
     count(*) FILTER (WHERE q.economics_ready),
     count(*) FILTER (WHERE q.research_status = 'REVIEW_READY')
   FROM public.dd_service_pricing_research_queue AS q
-  CROSS JOIN LATERAL unnest(q.channel_scope) AS channel_code
+  CROSS JOIN LATERAL unnest(q.channel_scope) AS channels(channel_code)
   WHERE q.division IS NOT NULL
-  GROUP BY q.division, channel_code
+  GROUP BY q.division, channels.channel_code
   ON CONFLICT (snapshot_date, division, channel_code)
   DO UPDATE SET
     service_count = EXCLUDED.service_count,
