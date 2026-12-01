@@ -124,8 +124,7 @@ describe('catalogIdentityPricingRemediation planners', () => {
     const plan = planPricingResearchAdmission({
       masterRows: [makeMaster(1), makeMaster(2), makeMaster(3)],
       ledgerRows: [{ master_record_id: 'master-1', entity_classification: 'DUPLICATE_IDENTITY_VARIANT' }],
-      runtimeServices: [makeRuntime(2)],
-      channelAvailabilityRows: [{ service_id: 'runtime-2', channel_code: 'CH01', eligibility_status: 'ELIGIBLE' }]
+      runtimeServices: [makeRuntime(2)]
     });
 
     expect(plan.candidates).toHaveLength(0);
