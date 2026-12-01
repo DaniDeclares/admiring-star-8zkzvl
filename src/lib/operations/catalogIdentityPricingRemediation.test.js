@@ -39,7 +39,7 @@ describe('catalogIdentityPricingRemediation planners', () => {
     expect(plan.writes_performed).toBe(0);
   });
 
-  test('preserves superseded rows and flags duplicate identity classifications without changing them', () => {
+  test('preserves superseded rows and flags both canonical and duplicate classification conflicts', () => {
     const masters = [makeMaster(1), makeMaster(2, { lifecycle_status: 'SUPERSEDED', canonical_sku: null })];
     const ledger = [
       { master_record_id: 'master-1', canonical_sku: 'SKU-1', runtime_service_id: 'runtime-1', entity_classification: 'DUPLICATE_IDENTITY_VARIANT' },
@@ -49,10 +49,10 @@ describe('catalogIdentityPricingRemediation planners', () => {
 
     expect(plan.preserved_superseded_count).toBe(1);
     expect(plan.actions).toHaveLength(0);
-    expect(plan.exceptions).toContainEqual(expect.objectContaining({
-      type: 'IDENTITY_CLASSIFICATION_REVIEW',
-      master_record_id: 'master-1'
-    }));
+    expect(plan.exceptions).toEqual(expect.arrayContaining([
+      expect.objectContaining({ type: 'IDENTITY_CLASSIFICATION_REVIEW', master_record_id: 'master-1' }),
+      expect.objectContaining({ type: 'SUPERSEDED_MARKED_CANONICAL_REVIEW', master_record_id: 'master-2' })
+    ]));
     expect(plan.writes_performed).toBe(0);
   });
 
