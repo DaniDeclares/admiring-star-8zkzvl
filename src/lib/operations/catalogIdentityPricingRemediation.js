@@ -5,6 +5,10 @@ const DUPLICATE_CLASSIFICATIONS = new Set([
   'DUPLICATE_IDENTITY_VARIANT',
   'DUPLICATE_IDENTITY_PENDING'
 ]);
+const CANONICAL_CLASSIFICATIONS = new Set([
+  'CANONICAL_IDENTITY',
+  'CANONICAL_SERVICE_PENDING'
+]);
 
 const key = (...parts) => parts.map((part) => String(part ?? '')).join('::');
 
@@ -41,7 +45,18 @@ export function planMasterLedgerReconciliation({
 
   for (const master of masterRows) {
     if (master.lifecycle_status !== ACTIVE_LIFECYCLE) {
-      if (master.lifecycle_status === 'SUPERSEDED') preservedSuperseded += 1;
+      if (master.lifecycle_status === 'SUPERSEDED') {
+        preservedSuperseded += 1;
+        const historicalLedger = ledgerByMasterId.get(master.id);
+        if (historicalLedger && CANONICAL_CLASSIFICATIONS.has(historicalLedger.entity_classification)) {
+          exceptions.push({
+            type: 'SUPERSEDED_MARKED_CANONICAL_REVIEW',
+            master_record_id: master.id,
+            canonical_sku: historicalLedger.canonical_sku ?? null,
+            entity_classification: historicalLedger.entity_classification
+          });
+        }
+      }
       continue;
     }
     if (!master.id || !master.canonical_sku) {
