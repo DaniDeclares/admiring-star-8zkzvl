@@ -787,11 +787,18 @@ jobs:
       - name: Replay migrations from scratch without seed data
         run: supabase db reset --no-seed
 
-      - name: Run rollback-only sales call SQL proof
+      - name: Run rollback-only sales call SQL proofs
         run: |
-          db_container="$(docker ps --filter label=com.supabase.cli.project= -q | head -n 1)"
-          test -n "$db_container"
-          bash tests/sql/sales_call_outcome_concurrency_test.sh "$db_container"
+          # The concurrency proof selects and validates the unique local Supabase DB container.
+          bash tests/sql/sales_call_outcome_concurrency_test.sh
+
+          mapfile -t db_containers < <(docker ps --format '{{.Names}}' | grep '^supabase_db_' || true)
+          if [[ "${#db_containers[@]}" -ne 1 ]]; then
+            printf 'Expected exactly one local Supabase database container for atomic proof; found %s\n' "${#db_containers[@]}" >&2
+            exit 1
+          fi
+          docker exec -i "${db_containers[0]}" psql -X -v ON_ERROR_STOP=1 -U postgres -d postgres \
+            < tests/sql/sales_call_outcome_atomic_test.sql
 
       - name: Run isolated agent resource-governor SQL regression
         run: |
