@@ -29,7 +29,59 @@ const setup=(override={},policyOverrides={})=>{
     deliver:async()=>{calls.push('deliver');return {deliveryRef:'owner-result-1',ownerRetrievable:true}},
     fail:async()=>{calls.push('fail')},...override};
   return {adapters,calls};
+
 };
+
+test('SHADOW blocks model dispatch when configured reservation identity is incomplete',async()=>{
+  for (const missingField of ['runtimeRunId','resourceReservationKey']) {
+    let modelCalls=0;
+    const h=setup({
+      recover:async()=>{
+        const current={...input,status:'READY',approved:true,revision:'r1',
+          runtimeRunId:'runtime-run-1',resourceReservationKey:'model-call-1',
+          objective:'Verify an existing product',expectedOutcome:'usable file',
+          modelInferenceApproved:true,modelContextSanitized:true,modelApprovalRef:'approved-fixture',
+          scope:{businessDomain:true,allowedSteps:['Inspect existing file']},
+          routingFacts:{authorityResolved:true,scopeBounded:true,kind:'FORMAT',runtimePolicy},
+        };
+        delete current[missingField];
+        return current;
+      },
+      routeModel:async()=>{modelCalls++;return {workerId:'file-qa',step:'Inspect existing file'};},
+    });
+    const result=await executeAssignedStep(input,h.adapters);
+    assert.equal(result.state,'HELD');
+    assert.equal(result.reason,'RESOURCE_RESERVATION_CONTEXT_UNAVAILABLE');
+    assert.equal(modelCalls,0,missingField);
+    assert.deepEqual(h.calls,[]);
+  }
+});
+
+test('SHADOW blocks action claim and execution when configured usage receipt is not durable',async()=>{
+  for (const recorder of [
+    async()=>{throw new Error('receipt store unavailable');},
+    async()=>({persisted:false,accepted:false,status:'UNKNOWN'}),
+  ]) {
+    const events=[];
+    const h=setup({
+      reserveResources:async()=>{events.push('reserve');return {authorized:true,status:'RESERVED'};},
+      routeModel:async()=>{events.push('model');return {
+        workerId:'file-qa',step:'Inspect existing file',
+        usage:{inputTokens:10,outputTokens:5,modelCalls:1,toolCalls:0,retries:0,wallTimeMs:100,costUsd:0.001},
+      };},
+      recordResourceUsage:async(args)=>{events.push('record');return recorder(args);},
+      claim:async()=>{events.push('claim');return {claimed:true,claimRef:'claim-1'};},
+      execute:async()=>{events.push('execute');return {path:'candidate.pdf'};},
+    });
+    const result=await executeAssignedStep(input,h.adapters);
+    assert.equal(result.state,'HELD');
+    assert.equal(result.reason,'RESOURCE_USAGE_RECEIPT_UNCONFIRMED');
+    assert.equal(result.resourceReceipt.persistenceStatus,'UNCONFIRMED');
+    assert.deepEqual(events,['reserve','model','record']);
+    assert.deepEqual(h.calls,[]);
+  }
+});
+
 test('one bounded claim executes and produces durable evidence',async()=>{
   const {adapters,calls}=setup();
   const r=await executeAssignedStep(input,adapters);
