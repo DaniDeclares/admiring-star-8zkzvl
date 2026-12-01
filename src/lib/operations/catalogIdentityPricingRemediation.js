@@ -20,9 +20,7 @@ function groupBy(rows, getKey) {
 
 /**
  * Build a non-mutating reconciliation plan.
- *
- * The returned actions are proposals only. This module never writes to Supabase.
- * Ambiguous classifications and non-exact runtime matches are held for review.
+ * Actions are proposals only; this module never writes to Supabase.
  */
 export function planMasterLedgerReconciliation({
   masterRows = [],
@@ -34,9 +32,7 @@ export function planMasterLedgerReconciliation({
   const activeRows = masterRows.filter((row) => row.lifecycle_status === ACTIVE_LIFECYCLE);
   const activeSkuCounts = new Map();
   for (const row of activeRows) {
-    if (row.canonical_sku) {
-      activeSkuCounts.set(row.canonical_sku, (activeSkuCounts.get(row.canonical_sku) || 0) + 1);
-    }
+    if (row.canonical_sku) activeSkuCounts.set(row.canonical_sku, (activeSkuCounts.get(row.canonical_sku) || 0) + 1);
   }
 
   const actions = [];
@@ -48,18 +44,12 @@ export function planMasterLedgerReconciliation({
       if (master.lifecycle_status === 'SUPERSEDED') preservedSuperseded += 1;
       continue;
     }
-
     if (!master.id || !master.canonical_sku) {
       exceptions.push({ type: 'ACTIVE_IDENTITY_INCOMPLETE', master_record_id: master.id ?? null });
       continue;
     }
-
     if (activeSkuCounts.get(master.canonical_sku) > 1) {
-      exceptions.push({
-        type: 'ACTIVE_SKU_COLLISION',
-        master_record_id: master.id,
-        canonical_sku: master.canonical_sku
-      });
+      exceptions.push({ type: 'ACTIVE_SKU_COLLISION', master_record_id: master.id, canonical_sku: master.canonical_sku });
       continue;
     }
 
@@ -115,7 +105,6 @@ export function planMasterLedgerReconciliation({
         entity_classification: ledger.entity_classification
       });
     }
-
     if (ledger.runtime_service_id && ledger.runtime_service_id !== runtimeMatches[0].id) {
       exceptions.push({
         type: 'LEDGER_RUNTIME_LINK_CONFLICT',
@@ -142,8 +131,8 @@ export function planMasterLedgerReconciliation({
  * (service_id, geography_scope). Channel scope is aggregated into one array.
  *
  * Only ACTIVE/ELIGIBLE channel availability rows qualify. PENDING,
- * QUOTE_REQUIRED, INACTIVE, unknown channels, and unresolved duplicate identity
- * classifications fail closed. Economics evidence is descriptive, not a gate.
+ * QUOTE_REQUIRED, INACTIVE, unknown channels, and unresolved identity conflicts
+ * fail closed. Economics evidence is descriptive, not an admission gate.
  */
 export function planPricingResearchAdmission({
   masterRows = [],
@@ -187,6 +176,15 @@ export function planPricingResearchAdmission({
       });
       continue;
     }
+    if (ledger && ledger.canonical_sku !== master.canonical_sku) {
+      exceptions.push({
+        type: 'LEDGER_SKU_NOT_RECONCILED',
+        master_record_id: master.id,
+        ledger_sku: ledger.canonical_sku ?? null,
+        master_sku: master.canonical_sku
+      });
+      continue;
+    }
 
     const runtimeMatches = runtimeBySku.get(master.canonical_sku) || [];
     if (runtimeMatches.length !== 1) {
@@ -200,11 +198,20 @@ export function planPricingResearchAdmission({
     }
 
     const runtime = runtimeMatches[0];
+    if (ledger && ledger.runtime_service_id && ledger.runtime_service_id !== runtime.id) {
+      exceptions.push({
+        type: 'LEDGER_RUNTIME_LINK_CONFLICT',
+        master_record_id: master.id,
+        ledger_runtime_service_id: ledger.runtime_service_id,
+        exact_runtime_service_id: runtime.id
+      });
+      continue;
+    }
+
     const eligibleChannels = [...new Set((availabilityByService.get(runtime.id) || [])
       .filter((row) => ALLOWED_CHANNELS.has(row.channel_code)
         && ADMISSIBLE_CHANNEL_STATUSES.has(row.eligibility_status))
       .map((row) => row.channel_code))].sort();
-
     if (!eligibleChannels.length) continue;
 
     const queueKey = key(runtime.id, geographyScope);
@@ -219,11 +226,7 @@ export function planPricingResearchAdmission({
       continue;
     }
     if (existing.length === 1) {
-      alreadyQueued.push({
-        service_id: runtime.id,
-        geography_scope: geographyScope,
-        channel_scope: eligibleChannels
-      });
+      alreadyQueued.push({ service_id: runtime.id, geography_scope: geographyScope, channel_scope: eligibleChannels });
       continue;
     }
 
@@ -245,11 +248,5 @@ export function planPricingResearchAdmission({
     });
   }
 
-  return {
-    mode: 'PLAN_ONLY',
-    candidates,
-    already_queued: alreadyQueued,
-    exceptions,
-    writes_performed: 0
-  };
+  return { mode: 'PLAN_ONLY', candidates, already_queued: alreadyQueued, exceptions, writes_performed: 0 };
 }
