@@ -39,6 +39,11 @@ export async function executeAssignedStep(input, adapters) {
   const runtimeRunId=current.runtimeRunId;
   const reservationKey=current.resourceReservationKey;
   const hasResourceContext=hasText(runtimeRunId)&&hasText(reservationKey);
+  // A configured reservation adapter opts this execution into governed resource
+  // accounting. Missing run identity must never silently bypass reservation/claim.
+  if (typeof adapters.reserveResources==='function' && !hasResourceContext) {
+    return held('RESOURCE_RESERVATION_CONTEXT_UNAVAILABLE');
+  }
   if (resourceMode==='ENFORCE' && (!hasResourceContext ||
       typeof adapters.reserveResources!=='function' || typeof adapters.recordResourceUsage!=='function')) {
     return held('RESOURCE_RESERVATION_UNAVAILABLE');
@@ -187,28 +192,26 @@ export async function executeAssignedStep(input, adapters) {
           : 'UNCONFIRMED';
     } catch {
       persistenceStatus='UNCONFIRMED';
-      if (resourceMode==='ENFORCE') {
-        return {
-          state:'HELD',
-          reason:'RESOURCE_USAGE_RECEIPT_UNCONFIRMED',
-          resourceReceipt:{
-            ...measuredResourceReceipt,
-            persistenceStatus:'UNCONFIRMED',
-            dispatchClaimRef:dispatchClaim?.claimRef||null,
-            reservationKey:hasResourceContext?reservationKey:null,
-            durableReceipt:durableResourceReceipt,
-          },
-        };
-      }
     }
-    if (resourceMode==='ENFORCE' && (durableResourceReceipt?.persisted!==true || durableResourceReceipt?.accepted!==true)) {
+    // SHADOW records are observational, but once a recorder is configured the
+    // bridge must not claim or execute work without a confirmed durable receipt.
+    if (durableResourceReceipt?.persisted!==true) {
       return {
         state:'HELD',
-        reason:durableResourceReceipt?.status==='EXCEEDED'
-          ? 'RESOURCE_LIMIT_EXCEEDED'
-          : durableResourceReceipt?.persisted===true
-            ? 'RESOURCE_USAGE_UNVERIFIED'
-            : 'RESOURCE_USAGE_RECEIPT_UNCONFIRMED',
+        reason:'RESOURCE_USAGE_RECEIPT_UNCONFIRMED',
+        resourceReceipt:{
+          ...measuredResourceReceipt,
+          persistenceStatus:'UNCONFIRMED',
+          dispatchClaimRef:dispatchClaim?.claimRef||null,
+          reservationKey:hasResourceContext?reservationKey:null,
+          durableReceipt:durableResourceReceipt,
+        },
+      };
+    }
+    if (resourceMode==='ENFORCE' && durableResourceReceipt?.accepted!==true) {
+      return {
+        state:'HELD',
+        reason:durableResourceReceipt?.status==='EXCEEDED'?'RESOURCE_LIMIT_EXCEEDED':'RESOURCE_USAGE_UNVERIFIED',
         resourceReceipt:{
           ...measuredResourceReceipt,
           persistenceStatus,
