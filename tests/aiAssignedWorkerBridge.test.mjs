@@ -29,14 +29,15 @@ const setup=(override={},policyOverrides={})=>{
     deliver:async()=>{calls.push('deliver');return {deliveryRef:'owner-result-1',ownerRetrievable:true}},
     fail:async()=>{calls.push('fail')},...override};
   return {adapters,calls};
-
 };
 
 test('SHADOW blocks model dispatch when configured reservation identity is incomplete',async()=>{
   for (const missingField of ['runtimeRunId','resourceReservationKey']) {
     let modelCalls=0;
+    const events=[];
     const h=setup({
-      reserveResources:async()=>({authorized:true,status:'RESERVED'}),
+      reserveResources:async()=>{events.push('reserve');return {authorized:true,status:'RESERVED'};},
+      claimResourceDispatch:async()=>{events.push('dispatchClaim');return {claimed:true,claimRef:'dispatch-1'};},
       recover:async()=>{
         const current={...input,status:'READY',approved:true,revision:'r1',
           runtimeRunId:'runtime-run-1',resourceReservationKey:'model-call-1',
@@ -54,6 +55,7 @@ test('SHADOW blocks model dispatch when configured reservation identity is incom
     assert.equal(result.state,'HELD');
     assert.equal(result.reason,'RESOURCE_RESERVATION_CONTEXT_UNAVAILABLE');
     assert.equal(modelCalls,0,missingField);
+    assert.deepEqual(events,[]);
     assert.deepEqual(h.calls,[]);
   }
 });
