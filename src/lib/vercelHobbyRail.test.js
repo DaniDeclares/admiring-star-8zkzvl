@@ -34,7 +34,7 @@ describe('Vercel Hobby production rail', () => {
     }
   });
 
-  test('netlify.toml aliases are answered by the router too', () => {
+  test('public API aliases remain available through the Vercel router', () => {
     expect(router).toContain("'portal-fulfillment': 'portal-fulfillment-dispatch'");
     expect(router).toContain("'portal-dispatch': 'provider-routing'");
   });
