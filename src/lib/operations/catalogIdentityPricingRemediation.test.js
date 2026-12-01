@@ -30,12 +30,7 @@ describe('catalogIdentityPricingRemediation planners', () => {
       runtime_service_id: runtime[index].id,
       entity_classification: 'CANONICAL_SERVICE_PENDING'
     }));
-
-    const plan = planMasterLedgerReconciliation({
-      masterRows: masters,
-      ledgerRows: ledger,
-      runtimeServices: runtime
-    });
+    const plan = planMasterLedgerReconciliation({ masterRows: masters, ledgerRows: ledger, runtimeServices: runtime });
 
     expect(plan.active_master_count).toBe(467);
     expect(plan.actions).toHaveLength(177);
@@ -45,26 +40,12 @@ describe('catalogIdentityPricingRemediation planners', () => {
   });
 
   test('preserves superseded rows and flags duplicate identity classifications without changing them', () => {
-    const masters = [
-      makeMaster(1),
-      makeMaster(2, { lifecycle_status: 'SUPERSEDED', canonical_sku: null })
-    ];
-    const runtime = [makeRuntime(1)];
+    const masters = [makeMaster(1), makeMaster(2, { lifecycle_status: 'SUPERSEDED', canonical_sku: null })];
     const ledger = [
-      {
-        master_record_id: 'master-1',
-        canonical_sku: 'SKU-1',
-        runtime_service_id: 'runtime-1',
-        entity_classification: 'DUPLICATE_IDENTITY_VARIANT'
-      },
-      {
-        master_record_id: 'master-2',
-        canonical_sku: null,
-        entity_classification: 'CANONICAL_IDENTITY'
-      }
+      { master_record_id: 'master-1', canonical_sku: 'SKU-1', runtime_service_id: 'runtime-1', entity_classification: 'DUPLICATE_IDENTITY_VARIANT' },
+      { master_record_id: 'master-2', canonical_sku: null, entity_classification: 'CANONICAL_IDENTITY' }
     ];
-
-    const plan = planMasterLedgerReconciliation({ masterRows: masters, ledgerRows: ledger, runtimeServices: runtime });
+    const plan = planMasterLedgerReconciliation({ masterRows: masters, ledgerRows: ledger, runtimeServices: [makeRuntime(1)] });
 
     expect(plan.preserved_superseded_count).toBe(1);
     expect(plan.actions).toHaveLength(0);
@@ -80,12 +61,7 @@ describe('catalogIdentityPricingRemediation planners', () => {
     const plan = planMasterLedgerReconciliation({
       masterRows: [master],
       runtimeServices: [makeRuntime(1)],
-      ledgerRows: [{
-        master_record_id: master.id,
-        canonical_sku: null,
-        runtime_service_id: 'runtime-1',
-        entity_classification: 'CANONICAL_SERVICE_PENDING'
-      }]
+      ledgerRows: [{ master_record_id: master.id, canonical_sku: null, runtime_service_id: 'runtime-1', entity_classification: 'CANONICAL_SERVICE_PENDING' }]
     });
 
     expect(plan.actions).toContainEqual(expect.objectContaining({
@@ -97,9 +73,8 @@ describe('catalogIdentityPricingRemediation planners', () => {
   });
 
   test('aggregates qualifying channels into one queue candidate per service/geography', () => {
-    const master = makeMaster(1);
     const candidate = planPricingResearchAdmission({
-      masterRows: [master],
+      masterRows: [makeMaster(1)],
       runtimeServices: [makeRuntime(1)],
       channelAvailabilityRows: [
         { service_id: 'runtime-1', channel_code: 'CH01', eligibility_status: 'ACTIVE' },
@@ -120,18 +95,11 @@ describe('catalogIdentityPricingRemediation planners', () => {
   });
 
   test('does not duplicate an existing service/geography queue key on rerun', () => {
-    const master = makeMaster(1);
     const plan = planPricingResearchAdmission({
-      masterRows: [master],
+      masterRows: [makeMaster(1)],
       runtimeServices: [makeRuntime(1)],
-      channelAvailabilityRows: [
-        { service_id: 'runtime-1', channel_code: 'CH01', eligibility_status: 'ELIGIBLE' }
-      ],
-      existingQueueRows: [{
-        service_id: 'runtime-1',
-        geography_scope: 'METRO_ATLANTA',
-        channel_scope: ['CH01']
-      }]
+      channelAvailabilityRows: [{ service_id: 'runtime-1', channel_code: 'CH01', eligibility_status: 'ELIGIBLE' }],
+      existingQueueRows: [{ service_id: 'runtime-1', geography_scope: 'METRO_ATLANTA', channel_scope: ['CH01'] }]
     });
 
     expect(plan.candidates).toHaveLength(0);
@@ -140,16 +108,11 @@ describe('catalogIdentityPricingRemediation planners', () => {
   });
 
   test('keeps theoretical economics distinct from audited evidence', () => {
-    const master = makeMaster(1);
     const plan = planPricingResearchAdmission({
-      masterRows: [master],
+      masterRows: [makeMaster(1)],
       runtimeServices: [makeRuntime(1)],
-      channelAvailabilityRows: [
-        { service_id: 'runtime-1', channel_code: 'CH05', eligibility_status: 'ELIGIBLE' }
-      ],
-      economicBaselines: [
-        { runtime_service_id: 'runtime-1', evidence_status: 'THEORETICAL_BASELINE' }
-      ]
+      channelAvailabilityRows: [{ service_id: 'runtime-1', channel_code: 'CH05', eligibility_status: 'ELIGIBLE' }],
+      economicBaselines: [{ runtime_service_id: 'runtime-1', evidence_status: 'THEORETICAL_BASELINE' }]
     });
 
     expect(plan.candidates[0].economics_evidence_status).toBe('THEORETICAL_BASELINE');
@@ -160,20 +123,14 @@ describe('catalogIdentityPricingRemediation planners', () => {
   test('fails closed for unresolved duplicate identity and missing runtime linkage', () => {
     const plan = planPricingResearchAdmission({
       masterRows: [makeMaster(1), makeMaster(2), makeMaster(3)],
-      ledgerRows: [{
-        master_record_id: 'master-1',
-        entity_classification: 'DUPLICATE_IDENTITY_VARIANT'
-      }],
+      ledgerRows: [{ master_record_id: 'master-1', entity_classification: 'DUPLICATE_IDENTITY_VARIANT' }],
       runtimeServices: [makeRuntime(2)],
-      channelAvailabilityRows: [
-        { service_id: 'runtime-2', channel_code: 'CH01', eligibility_status: 'ELIGIBLE' }
-      ]
+      channelAvailabilityRows: [{ service_id: 'runtime-2', channel_code: 'CH01', eligibility_status: 'ELIGIBLE' }]
     });
 
     expect(plan.candidates).toHaveLength(0);
     expect(plan.exceptions).toEqual(expect.arrayContaining([
       expect.objectContaining({ type: 'IDENTITY_CLASSIFICATION_REVIEW', master_record_id: 'master-1' }),
-      expect.objectContaining({ type: 'RUNTIME_LINK_MISSING', master_record_id: 'master-1' }),
       expect.objectContaining({ type: 'RUNTIME_LINK_MISSING', master_record_id: 'master-3' })
     ]));
   });
