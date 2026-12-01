@@ -8,7 +8,7 @@
 
 Approved release verification → governed promotion gate → GitHub `main` → Vercel Production deployment → real Production proof.
 
-Tester is a separate AI/baby development and testing project associated with DANI and Shadow & Sol, not the required staging authority for this release work. Leave Tester untouched. Approved release verification may use contained previews, local or mocked tests, and specifically authorized Production checks. Do not create another staging environment solely to satisfy a legacy instruction. GitHub `main` remains source authority. Vercel remains Production hosting authority. Production Supabase is designated as `ajxezpczaemunlcmqlgl`; verify actual runtime destinations rather than inferring them from labels or public URLs. Historical Netlify previews remain evidence only and must resolve to exact Git commits. Never copy secrets between projects.
+Tester is a separate AI/baby development and testing project associated with DANI and Shadow & Sol, not the required staging authority for this release work. Leave Tester untouched. Approved release verification may use contained previews, local or mocked tests, and specifically authorized Production checks. Do not create another staging environment solely to satisfy a legacy instruction. GitHub `main` remains source authority. Vercel remains Production hosting authority. Production Supabase is designated as `ajxezpczaemunlcmqlgl`; verify actual runtime destinations rather than inferring them from labels or public URLs. Vercel Preview and Production deployments must resolve to exact Git commits. Never copy secrets between projects.
 
 ## Evidence states
 
