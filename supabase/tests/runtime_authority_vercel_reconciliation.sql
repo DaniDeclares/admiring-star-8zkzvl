@@ -58,6 +58,19 @@ begin
   from pg_class where oid='public.dd_runtime_authority_reconciliation_receipts'::regclass;
   if not v_rls then raise exception 'receipt RLS is not enabled'; end if;
 
+  if not exists(select 1 from pg_trigger
+      where tgrelid='public.dd_runtime_authority_reconciliation_receipts'::regclass
+        and tgname='dd_runtime_authority_receipts_append_only' and not tgisinternal) then
+    raise exception 'append-only receipt trigger is missing';
+  end if;
+
+  if not exists(select 1 from pg_proc
+      where oid='public.dd_reconcile_runtime_authority_v1(text,jsonb,text,jsonb,text)'::regprocedure
+        and prosecdef=true
+        and coalesce(array_to_string(proconfig,','),'') like '%search_path=pg_catalog, public%') then
+    raise exception 'reconciliation function is not SECURITY DEFINER with pinned search_path';
+  end if;
+
   if has_table_privilege('anon','public.dd_runtime_authority_reconciliation_receipts','SELECT')
      or has_table_privilege('authenticated','public.dd_runtime_authority_reconciliation_receipts','SELECT')
      or has_table_privilege('service_role','public.dd_runtime_authority_reconciliation_receipts','INSERT')
