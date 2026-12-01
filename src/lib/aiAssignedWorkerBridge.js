@@ -221,23 +221,6 @@ export async function executeAssignedStep(input, adapters) {
         },
       };
     }
-    if (resourceMode==='ENFORCE' && (durableResourceReceipt?.persisted!==true || durableResourceReceipt?.accepted!==true)) {
-      return {
-        state:'HELD',
-        reason:durableResourceReceipt?.status==='EXCEEDED'
-          ? 'RESOURCE_LIMIT_EXCEEDED'
-          : durableResourceReceipt?.persisted===true
-            ? 'RESOURCE_USAGE_UNVERIFIED'
-            : 'RESOURCE_USAGE_RECEIPT_UNCONFIRMED',
-        resourceReceipt:{
-          ...measuredResourceReceipt,
-          persistenceStatus,
-          dispatchClaimRef:dispatchClaim?.claimRef||null,
-          reservationKey:hasResourceContext?reservationKey:null,
-          durableReceipt:durableResourceReceipt,
-        },
-      };
-    }
   }
 
   const resourceReceipt={
