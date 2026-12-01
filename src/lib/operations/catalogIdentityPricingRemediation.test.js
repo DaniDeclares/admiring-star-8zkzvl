@@ -158,9 +158,8 @@ describe('catalogIdentityPricingRemediation planners', () => {
   });
 
   test('fails closed for unresolved duplicate identity and missing runtime linkage', () => {
-    const master = makeMaster(1);
     const plan = planPricingResearchAdmission({
-      masterRows: [master, makeMaster(2)],
+      masterRows: [makeMaster(1), makeMaster(2), makeMaster(3)],
       ledgerRows: [{
         master_record_id: 'master-1',
         entity_classification: 'DUPLICATE_IDENTITY_VARIANT'
@@ -174,7 +173,8 @@ describe('catalogIdentityPricingRemediation planners', () => {
     expect(plan.candidates).toHaveLength(0);
     expect(plan.exceptions).toEqual(expect.arrayContaining([
       expect.objectContaining({ type: 'IDENTITY_CLASSIFICATION_REVIEW', master_record_id: 'master-1' }),
-      expect.objectContaining({ type: 'RUNTIME_LINK_MISSING', master_record_id: 'master-1' })
+      expect.objectContaining({ type: 'RUNTIME_LINK_MISSING', master_record_id: 'master-1' }),
+      expect.objectContaining({ type: 'RUNTIME_LINK_MISSING', master_record_id: 'master-3' })
     ]));
   });
 });
