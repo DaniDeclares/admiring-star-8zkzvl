@@ -590,6 +590,13 @@ export default async function handler(req, res) {
   try {
     const context = await authenticatePortalRequest(req);
     if (context.error) return fail(res, context.error, context.status);
+    if (req.query?.merchandiseOverview === '1') {
+      res.setHeader('Cache-Control', 'private, no-store');
+      if (req.method !== 'GET') return fail(res, 'Method not allowed.', 405);
+      if (context.role !== 'owner' || !context.isStaff) return fail(res, 'Owner merchandise access required.', 403);
+      const { getMerchandiseOverview } = await import('./_merchandiseOverview.mjs');
+      return ok(res, await getMerchandiseOverview(context, { verifyPrintify: req.query?.verifyPrintify === '1' }));
+    }
     if (req.method === 'GET' && req.query?.workClock === '1') {
       if (context.role !== 'owner' || !context.isStaff) return fail(res, 'Owner HQ clock access required.', 403);
       try { return ok(res, await getWorkClockSnapshot(context, null)); }

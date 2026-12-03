@@ -10,6 +10,7 @@ import { isProspectingDue } from '../../lib/operations/ownerHqTruth2026.js';
 import './PortalWorkspacePage.css';
 import RecurringServicesCard from './RecurringServicesCard.jsx';
 import WorkClock from './WorkClock.jsx';
+import MerchandiseOverview from './MerchandiseOverview.jsx';
 
 function money(value) {
   return '$' + Number(value || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -127,6 +128,7 @@ function OwnerHq({ session }) {
       <Link to="/portal/acquisition">Contract Acquisition</Link>
       <Link to="/portal/providers">Providers</Link><Link to="/portal/customers">Customers</Link>
       <a href="#money">Money <span className="nav-count">{metrics.ownerAccounting}</span></a>
+      <a href="#merchandise">Merchandise</a>
       <a href="#research">Research</a><Link to="/portal/services">Catalog</Link><a href="#tech">Tech</a><a href="#connections">Connections</a>
     </nav>
 
@@ -171,6 +173,7 @@ function OwnerHq({ session }) {
 
       <section className="portal-card" id="connections"><div className="owner-command-section-head"><div><p className="portal-eyebrow">Connected authority</p><h2>Open another system only when its authority matters</h2></div></div><details className="owner-command-details"><summary>Show connected systems</summary><div className="owner-system-grid" style={{marginTop:12}}>{OWNER_CONNECTED_SYSTEMS.map(system=><SystemCard key={system.key} system={system}/>)}</div></details></section>
 
+      <MerchandiseOverview accessToken={session.access_token} />
       <RecurringServicesCard session={session} ownerMode />
       <footer className="portal-footer"><strong>Authority rule:</strong> DANI owns customer, service, commercial, operational, fulfillment and release state. Connected systems remain authoritative for their own domains until an explicit integration replaces or synchronizes that authority.</footer>
     </div>
