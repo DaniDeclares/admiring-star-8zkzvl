@@ -3,6 +3,7 @@ import {
   evaluateReplacementCandidate,
   buildComplianceTimeline,
   buildDraftReassignmentPacket,
+  buildCandidateReviewSummary,
   readAllPages,
   appointmentWindowKey,
   appointmentsMatchSelectedJob,
@@ -237,6 +238,50 @@ describe('appointment evidence and pagination guards', () => {
       range: async (start, end) => ({ data: rows.slice(start, end + 1), error: null }),
     }), 3);
     expect(result).toEqual(rows);
+  });
+});
+
+describe('Google app UX integration summary', () => {
+  test('hard-gate candidates remain explicitly blocked in the comparison summary', () => {
+    const candidate = provider({
+      organization: { id: 'org-1', is_active: false, compliance_status: 'VERIFIED' },
+    });
+    candidate.evaluation = evaluateReplacementCandidate({
+      job,
+      provider: candidate,
+      requiredCapabilityKey: 'HOUSE_CLEANING',
+    });
+    const summary = buildCandidateReviewSummary(candidate);
+    expect(summary.bucket).toBe(PROVIDER_RESEARCH_BUCKETS.DOES_NOT_MEET);
+    expect(summary.hardBlockerCount).toBeGreaterThan(0);
+    expect(summary.rationale.join(' ')).toMatch(/cannot override a failed mandatory gate/i);
+  });
+
+  test('verification-needed candidates explain exact-window confirmation separately from business readiness', () => {
+    const candidate = provider();
+    candidate.evaluation = evaluateReplacementCandidate({
+      job,
+      provider: candidate,
+      requiredCapabilityKey: 'HOUSE_CLEANING',
+    });
+    const summary = buildCandidateReviewSummary(candidate);
+    expect(summary.bucket).toBe(PROVIDER_RESEARCH_BUCKETS.NEEDS_VERIFICATION);
+    expect(summary.exactWindowConfirmed).toBe(false);
+    expect(summary.rationale.join(' ')).toMatch(/exact scheduled job window/i);
+  });
+
+  test('summary reports source evidence without inventing performance metrics', () => {
+    const candidate = provider();
+    candidate.evaluation = evaluateReplacementCandidate({
+      job,
+      provider: candidate,
+      requiredCapabilityKey: 'HOUSE_CLEANING',
+    });
+    const summary = buildCandidateReviewSummary(candidate);
+    expect(summary.evidenceSourceCount).toBeGreaterThan(0);
+    expect(summary).not.toHaveProperty('rating');
+    expect(summary).not.toHaveProperty('onTimeArrivalPct');
+    expect(summary).not.toHaveProperty('completedJobs');
   });
 });
 
