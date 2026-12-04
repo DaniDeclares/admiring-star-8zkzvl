@@ -5,6 +5,7 @@ import {
   evaluateReplacementCandidate,
   buildComplianceTimeline,
   buildDraftReassignmentPacket,
+  buildCandidateReviewSummary,
   readAllPages,
   appointmentWindowKey,
   appointmentsMatchSelectedJob,
@@ -38,11 +39,51 @@ function freshnessLabel(value) {
   return 'Last observed ' + Math.floor(ageHours / 24) + ' days ago';
 }
 
+function CandidateComparisonTable({ candidates, dispositions }) {
+  if (!candidates.length) return null;
+  return (
+    <div style={{ marginTop: 18, overflowX: 'auto', border: '1px solid var(--dd-gold)', borderRadius: 12, background: 'var(--dd-ivory)' }}>
+      <div style={{ padding: '14px 16px 8px' }}>
+        <p style={{ margin: 0, fontSize: 11, fontWeight: 800, letterSpacing: 1.4, color: 'var(--dd-burgundy)' }}>PROVIDER DECISION SUPPORT · CANONICAL DANI DATA</p>
+        <h3 style={{ margin: '4px 0 4px' }}>Candidate Comparison</h3>
+        <p style={{ margin: 0, fontSize: 13, color: '#555' }}>Side-by-side gate comparison for owner review. All statuses below come from DANI's existing research engine and authoritative source records.</p>
+      </div>
+      <table style={{ width: '100%', minWidth: 900, borderCollapse: 'collapse', fontSize: 13 }}>
+        <thead>
+          <tr>
+            {['Provider','Bucket','Hard gates','Verify','Exact window','Application','Org compliance','Owner disposition'].map(label => (
+              <th key={label} style={{ textAlign: 'left', padding: '10px 12px', borderTop: '1px solid #e7dfd5', borderBottom: '1px solid #e7dfd5' }}>{label}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {candidates.map(candidate => {
+            const summary = buildCandidateReviewSummary(candidate);
+            return (
+              <tr key={candidate.id}>
+                <td style={{ padding: '10px 12px', borderBottom: '1px solid #eee', fontWeight: 700 }}>{candidate.dba_name || candidate.legal_name || candidate.provider_code || 'Provider'}</td>
+                <td style={{ padding: '10px 12px', borderBottom: '1px solid #eee' }}>{summary.bucket}</td>
+                <td style={{ padding: '10px 12px', borderBottom: '1px solid #eee' }}>{summary.hardBlockerCount}</td>
+                <td style={{ padding: '10px 12px', borderBottom: '1px solid #eee' }}>{summary.verificationCount}</td>
+                <td style={{ padding: '10px 12px', borderBottom: '1px solid #eee' }}>{summary.exactWindowConfirmed ? 'Confirmed' : 'Not confirmed'}</td>
+                <td style={{ padding: '10px 12px', borderBottom: '1px solid #eee' }}>{summary.applicationStatus}</td>
+                <td style={{ padding: '10px 12px', borderBottom: '1px solid #eee' }}>{summary.organizationCompliance}</td>
+                <td style={{ padding: '10px 12px', borderBottom: '1px solid #eee' }}>{dispositions[candidate.id] || 'Not selected'}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 function CandidateCard({ candidate, disposition, onDispositionChange }) {
   const timeline = buildComplianceTimeline({
     documents: candidate.documents,
     applicationEvents: candidate.applicationEvents,
   });
+  const reviewSummary = buildCandidateReviewSummary(candidate);
   return (
     <article style={{ padding: 16, border: '1px solid #e7dfd5', borderRadius: 12, marginBottom: 12, background: '#fff' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
@@ -77,6 +118,25 @@ function CandidateCard({ candidate, disposition, onDispositionChange }) {
           <small>{candidate.application?.service_radius_miles ? candidate.application.service_radius_miles + ' mile radius' : 'Radius not recorded'}</small>
         </div>
       </div>
+
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(150px,1fr))', gap: 8, marginTop: 14 }}>
+        <div style={{ padding: 10, borderRadius: 9, background: 'var(--dd-cream)' }}><strong>{reviewSummary.hardBlockerCount}</strong><div style={{ fontSize: 12 }}>hard gate{reviewSummary.hardBlockerCount === 1 ? '' : 's'}</div></div>
+        <div style={{ padding: 10, borderRadius: 9, background: 'var(--dd-cream)' }}><strong>{reviewSummary.verificationCount}</strong><div style={{ fontSize: 12 }}>verification item{reviewSummary.verificationCount === 1 ? '' : 's'}</div></div>
+        <div style={{ padding: 10, borderRadius: 9, background: 'var(--dd-cream)' }}><strong>{reviewSummary.timestampedEvidenceCount}/{reviewSummary.evidenceSourceCount}</strong><div style={{ fontSize: 12 }}>evidence sources timestamped</div></div>
+        <div style={{ padding: 10, borderRadius: 9, background: 'var(--dd-cream)' }}><strong>{reviewSummary.exactWindowConfirmed ? 'Yes' : 'No'}</strong><div style={{ fontSize: 12 }}>exact-window confirmation</div></div>
+      </div>
+
+      <div style={{ marginTop: 12, padding: 12, borderLeft: '4px solid var(--dd-gold)', background: 'var(--dd-ivory)' }}>
+        <strong>Why DANI placed this provider here</strong>
+        <ul style={{ marginBottom: 0 }}>{reviewSummary.rationale.map(item => <li key={item}>{item}</li>)}</ul>
+      </div>
+
+      {candidate.evaluation.hardBlockers.length > 0 && (
+        <div style={{ marginTop: 12 }}>
+          <strong>Mandatory blockers</strong>
+          <ul>{candidate.evaluation.hardBlockers.map(item => <li key={item}>{item}</li>)}</ul>
+        </div>
+      )}
 
       {candidate.evaluation.verificationItems.length > 0 && (
         <div style={{ marginTop: 12 }}>
@@ -377,6 +437,10 @@ export default function ReplacementProviderResearchPanel({
       {appointmentsError && <p role="alert" style={{ color: '#8b1e1e' }}>Appointment conflict records could not be read; candidate evaluation is withheld.</p>}
       {selectedJob && !requiredCapabilityKey.trim() && <p>Enter the exact required capability key before evaluating candidates.</p>}
       {selectedJob && requiredCapabilityKey.trim() && loaded && applicationEvidenceReady && appointmentsReady && !appointmentsError && !candidates.length && <p>No active provider records are available for this job/capability query.</p>}
+
+      {selectedJob && requiredCapabilityKey.trim() && loaded && applicationEvidenceReady && appointmentsReady && !appointmentsError && (
+        <CandidateComparisonTable candidates={candidates} dispositions={dispositions} />
+      )}
 
       {selectedJob && requiredCapabilityKey.trim() && loaded && applicationEvidenceReady && appointmentsReady && !appointmentsError && BUCKET_ORDER.map(bucket => (
         <section key={bucket} style={{ marginTop: 20 }}>
