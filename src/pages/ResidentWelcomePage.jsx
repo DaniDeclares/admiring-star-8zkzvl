@@ -1,45 +1,89 @@
-import React from "react";
-import { Link } from "react-router-dom";
+import React from 'react';
+import { Helmet } from 'react-helmet-async';
+import { Link, useSearchParams } from 'react-router-dom';
+import { ArrowRight, ClipboardList, Home, ShoppingBag, PawPrint, KeyRound, Gift, CheckCircle2, Phone } from 'lucide-react';
+import './ResidentWelcomePage.css';
 
 const frontDoors = [
-  ["CH01-F01","Home Cleaning & Home Reset","Cleaning, deep resets and home-ready support when your space needs a reset."],
-  ["CH01-F02","Household Concierge & Errands","Practical household tasks and errands handled so your time stays yours."],
-  ["CH01-F03","Pet & Plant Care","Routine pet and indoor plant support through a governed service request."],
-  ["CH01-F04","Home Watch & Away Support","Documented household checks while you are away, with clear visit boundaries."],
-  ["CH01-F05","Move, Guest & Seasonal Support","Extra hands for moving, hosting, travel, seasonal changes and household transitions."]
+  {code:'CH01-F02', title:'Household Concierge & Errands', Icon:ShoppingBag, detail:'Ask about errands, household restocking, package coordination and everyday tasks.'},
+  {code:'CH01-F01', title:'Home Cleaning & Home Reset', Icon:Home, detail:'Describe the space, condition and type of cleaning or reset you need.'},
+  {code:'CH01-F03', title:'Pet & Plant Care', Icon:PawPrint, detail:'Tell us about routine care needs so we can review scope, eligibility and availability.'},
+  {code:'CH01-F04', title:'Home Watch & Away Support', Icon:KeyRound, detail:'Request a review of household check-ins and support while you are away.'},
+  {code:'CH01-F05', title:'Move, Guest & Seasonal Support', Icon:Gift, detail:'Ask about preparation for guests, moves and seasonal household transitions.'},
 ];
 
+const attributionKeys = ['utm_source','utm_medium','utm_campaign','utm_content','ref','referral'];
+
+function requestPath(params, frontDoor) {
+  const query = new URLSearchParams();
+  query.set('channelType','B2C');
+  if (frontDoor) query.set('frontDoor',frontDoor);
+  for (const key of attributionKeys) {
+    const value = params.get(key);
+    if (value) query.set(key,value);
+  }
+  query.set('audience','resident');
+  return '/request-service?' + query.toString();
+}
+
 export default function ResidentWelcomePage() {
-  return <div style={{fontFamily:"Inter,system-ui,sans-serif",background:"#fbf8f4",minHeight:"100vh",color:"#211417"}}>
-    <section style={{background:"linear-gradient(145deg,#5d1325,#2a0b12)",color:"white",padding:"4.5rem 1.5rem"}}>
-      <div style={{maxWidth:980,margin:"0 auto",textAlign:"center"}}>
-        <div style={{fontSize:12,textTransform:"uppercase",letterSpacing:3,color:"#d7b980",fontWeight:800}}>DANI DECLARES • RESIDENT CONCIERGE</div>
-        <h1 style={{fontFamily:"Georgia,serif",fontSize:"clamp(2.4rem,7vw,4.5rem)",margin:"10px 0 14px",lineHeight:1.04}}>Tell us what kind of help your household needs.</h1>
-        <p style={{maxWidth:760,margin:"0 auto",color:"#eadde0",fontSize:18,lineHeight:1.65}}>Start with the situation you are trying to solve. We route the request into the right resident service path, confirm scope and timing, and show the applicable commercial path before work is scheduled.</p>
-        <div style={{display:"flex",justifyContent:"center",gap:12,flexWrap:"wrap",marginTop:24}}>
-          <Link to="/request-service?channelType=B2C" style={{background:"#d7b980",color:"#2a0b12",padding:"14px 22px",borderRadius:7,fontWeight:800,textDecoration:"none"}}>Start a resident request</Link>
-          <a href="tel:+14704857173" style={{border:"1px solid #d7b980",color:"white",padding:"14px 22px",borderRadius:7,fontWeight:700,textDecoration:"none"}}>(470) 485-7173</a>
+  const [params] = useSearchParams();
+  return (
+    <div className="dd-resident-entry">
+      <Helmet>
+        <title>Household Concierge & Everyday Support | DANI DECLARES LLC</title>
+        <meta name="description" content="Tell DANI what your household needs handled. Request a scope, pricing and availability review for errands and household support." />
+      </Helmet>
+      <section className="dd-resident-hero" aria-labelledby="dd-resident-title">
+        <div className="dd-resident-wrap dd-resident-hero-grid">
+          <div>
+            <p className="dd-resident-eyebrow">DANI DECLARES LLC / RESIDENT CONCIERGE</p>
+            <h1 id="dd-resident-title">More work handled.<br/>Less on your plate.</h1>
+            <p className="dd-resident-lead">One place to ask for help with your household to-do list. Tell us what you need, where and when. We'll review the request and confirm the options that fit.</p>
+            <div className="dd-resident-actions">
+              <Link className="dd-resident-button dd-resident-primary" to={requestPath(params,'CH01-F02')}>Request concierge help <ArrowRight size={18} aria-hidden="true" /></Link>
+              <a className="dd-resident-button dd-resident-secondary" href="tel:+14704857173"><Phone size={17} aria-hidden="true"/> (470) 485-7173</a>
+            </div>
+            <p className="dd-resident-note">Requests are reviewed for scope, location, price and availability. Submission is not a confirmed booking.</p>
+          </div>
+          <aside className="dd-resident-brief" aria-label="What to include in your request">
+            <ClipboardList size={32} aria-hidden="true"/>
+            <h2>What's on your list?</h2>
+            <p>Start with the outcome, not the service code.</p>
+            <ul>
+              {['The task or result you need','Where the work is needed','Your preferred date and time','Relevant access, items or quantities'].map(item=><li key={item}><CheckCircle2 size={18} aria-hidden="true"/>{item}</li>)}
+            </ul>
+            <p>Do not include passwords, payment card details or other sensitive access information in your request.</p>
+          </aside>
         </div>
-      </div>
-    </section>
-    <main style={{maxWidth:1040,margin:"0 auto",padding:"3.25rem 1.5rem 5rem"}}>
-      <section style={{marginBottom:28}}>
-        <div style={{fontSize:12,textTransform:"uppercase",letterSpacing:2.4,fontWeight:800,color:"#7a2637"}}>Five resident starting points</div>
-        <h2 style={{fontFamily:"Georgia,serif",fontSize:34,margin:"8px 0 10px"}}>One request. The right lane.</h2>
-        <p style={{color:"#65565a",lineHeight:1.7,maxWidth:760}}>These are starting points, not fixed packages. The actual service is selected from the governed catalog after your request is understood.</p>
       </section>
-      <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(280px,1fr))",gap:14}}>
-        {frontDoors.map(([code,title,detail])=><article key={code} style={{background:"white",border:"1px solid #e4d9d3",borderRadius:12,padding:22}}>
-          <div style={{fontSize:10,textTransform:"uppercase",letterSpacing:2,fontWeight:800,color:"#a8791c"}}>{code}</div>
-          <h3 style={{margin:"8px 0 8px",color:"#66192b"}}>{title}</h3>
-          <p style={{margin:0,color:"#6b5c60",lineHeight:1.6}}>{detail}</p>
-          <Link to={"/request-service?channelType=B2C&frontDoor="+encodeURIComponent(code)} style={{display:"inline-block",marginTop:16,background:"#6b1426",color:"white",padding:"10px 15px",borderRadius:7,fontWeight:800,textDecoration:"none"}}>Start here</Link>
-        </article>)}
-      </div>
-      <section style={{marginTop:34,background:"#f2e8df",padding:22,borderRadius:10}}>
-        <h3 style={{marginTop:0}}>What happens next</h3>
-        <p style={{marginBottom:0,color:"#65565a",lineHeight:1.65}}>Your starting point travels with the request into intake. DANI DECLARES then confirms the service, scope, availability and applicable commercial path before fulfillment.</p>
+      <section className="dd-resident-wrap dd-resident-section" aria-labelledby="dd-resident-needs">
+        <p className="dd-resident-kicker">START WITH YOUR NEED</p>
+        <h2 id="dd-resident-needs">What would you like handled?</h2>
+        <p className="dd-resident-intro">Choose a starting point for your inquiry. These categories are not a list of guaranteed available services.</p>
+        <div className="dd-resident-grid">
+          {frontDoors.map(({code,title,Icon,detail})=>(
+            <article className="dd-resident-card" key={code}>
+              <span className="dd-resident-icon"><Icon size={24} aria-hidden="true"/></span>
+              <h3>{title}</h3>
+              <p>{detail}</p>
+              <Link className="dd-resident-card-link" to={requestPath(params,code)} aria-label={'Request review: '+title}>Request review <ArrowRight size={17} aria-hidden="true"/></Link>
+            </article>
+          ))}
+        </div>
       </section>
-    </main>
-  </div>;
+      <section className="dd-resident-wrap dd-resident-section" aria-labelledby="dd-resident-process">
+        <div className="dd-resident-process">
+          <h2 id="dd-resident-process">How requests work</h2>
+          <ol>
+            <li><strong>Tell us what needs doing.</strong><span>Use the existing DANI request form and share your preferred timing.</span></li>
+            <li><strong>Review the proposed scope.</strong><span>DANI checks service eligibility, availability, location and pricing before confirming work.</span></li>
+            <li><strong>Confirm the next step.</strong><span>Only approved, confirmed work proceeds to the applicable scheduling and payment process.</span></li>
+          </ol>
+          <Link className="dd-resident-button dd-resident-primary" to={requestPath(params)}>Start a household request <ArrowRight size={18} aria-hidden="true"/></Link>
+          <p className="dd-resident-note">This is a request-and-review service, not instant dispatch. Not every request can be fulfilled.</p>
+        </div>
+      </section>
+    </div>
+  );
 }
