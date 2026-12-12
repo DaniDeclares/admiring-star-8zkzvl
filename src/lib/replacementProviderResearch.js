@@ -252,6 +252,40 @@ function maxTimestamp(values) {
   return valid.length ? new Date(Math.max(...valid)).toISOString() : null;
 }
 
+export function buildCandidateReviewSummary(candidate) {
+  const evaluation = candidate?.evaluation || {};
+  const hardBlockers = Array.isArray(evaluation.hardBlockers) ? evaluation.hardBlockers : [];
+  const verificationItems = Array.isArray(evaluation.verificationItems) ? evaluation.verificationItems : [];
+  const evidence = Array.isArray(evaluation.evidence) ? evaluation.evidence : [];
+  const currentEvidenceCount = evidence.filter(item => time(item.observedAt) !== null).length;
+  const applicationStatus = candidate?.application?.application_status || 'Not recorded';
+  const organizationCompliance = candidate?.organization?.compliance_status || 'Not verified';
+
+  const rationale = [];
+  if (hardBlockers.length) {
+    rationale.push(hardBlockers.length + ' mandatory gate' + (hardBlockers.length === 1 ? '' : 's') + ' failed.');
+    rationale.push('A high rating, proximity, or owner preference cannot override a failed mandatory gate.');
+  } else if (verificationItems.length || evaluation.exactWindowConfirmed !== true) {
+    rationale.push(verificationItems.length + ' verification item' + (verificationItems.length === 1 ? '' : 's') + ' remain unresolved.');
+    if (evaluation.exactWindowConfirmed !== true) rationale.push('The exact scheduled job window is not authoritatively confirmed by the provider.');
+  } else {
+    rationale.push('No known mandatory gate failed in the currently available evidence.');
+    rationale.push('Exact scheduled-window provider confirmation is present.');
+  }
+
+  return {
+    bucket: evaluation.bucket || 'Not evaluated',
+    hardBlockerCount: hardBlockers.length,
+    verificationCount: verificationItems.length,
+    evidenceSourceCount: evidence.length,
+    timestampedEvidenceCount: currentEvidenceCount,
+    exactWindowConfirmed: evaluation.exactWindowConfirmed === true,
+    applicationStatus,
+    organizationCompliance,
+    rationale,
+  };
+}
+
 export function buildComplianceTimeline({ documents = [], applicationEvents = [] }) {
   const latestVersion = new Map();
   documents.forEach(doc => {
