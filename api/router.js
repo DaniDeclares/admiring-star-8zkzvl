@@ -3,8 +3,7 @@
 // Vercel Hobby caps a non-Next.js deployment at 12 functions, and DANI has
 // 32 handlers. vercel.json rewrites /api/:path* here; each handler keeps its
 // own module in api-handlers/ and is loaded on demand, so one handler's import
-// failure cannot take down the others. Netlify adapters import the same
-// modules, so both rails run identical handler code.
+// failure cannot take down the others. Shared handlers remain in api-handlers/.
 
 export const ROUTES = {
   'owner-review-artifacts': () => import('../api-handlers/owner-review-artifacts.js'),
@@ -47,8 +46,7 @@ export const ROUTES = {
   'verify-commercial-intent': () => import('../api-handlers/verify-commercial-intent.js')
 };
 
-// Public paths the portal calls that netlify.toml mapped to differently named
-// handlers. Keeping them here makes both rails answer the same URLs.
+// Public API aliases retained for existing portal callers.
 export const ALIASES = {
   'portal-fulfillment': 'portal-fulfillment-dispatch',
   'portal-dispatch': 'provider-routing'
