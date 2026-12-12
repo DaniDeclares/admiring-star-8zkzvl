@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
+import { siteConfig } from '../data/siteConfig';
+import DirectInquiryLinks from '../components/DirectInquiryLinks.jsx';
 import { Mail, Phone, MapPin, Send, CheckCircle2 } from 'lucide-react';
 
 const CATEGORY_CHANNEL_MAP = {
@@ -91,7 +93,7 @@ export default function ContactPage() {
               </div>
             ) : (
               <form onSubmit={handleSubmit} className="space-y-4">
-                {error && <div className="p-4 rounded-xl bg-red-500/10 border border-red-500/30 text-red-400 text-sm">{error}</div>}
+                {error && <div role="alert" className="p-4 rounded-xl bg-[var(--dd-cream)] border border-[var(--dd-border)] text-[var(--dd-ink)] text-sm">{error}<DirectInquiryLinks /></div>}
                 <div>
                   <label className="block text-xs font-mono text-[#e5d8d6] uppercase mb-1">Your Name</label>
                   <input type="text" required value={formData.name} onChange={(e) => setFormData({...formData, name: e.target.value})} className="w-full bg-[#45141d] border border-[#b38a2d]/35 rounded-lg px-4 py-2.5 text-white focus:border-[#e8cb8d] focus:outline-none" />
@@ -151,14 +153,14 @@ export default function ContactPage() {
                   <Phone className="w-5 h-5 text-[#e4c27b] flex-shrink-0 mt-0.5" />
                   <div>
                     <strong className="text-white">Phone:</strong>
-                    <p>(470) 485-7173</p>
+                    <p><a className="text-white underline" href={"tel:" + siteConfig.phoneNumbers.public.tel}>{siteConfig.phoneNumbers.public.display}</a></p>
                   </div>
                 </div>
                 <div className="flex items-start gap-3">
                   <Mail className="w-5 h-5 text-[#e4c27b] flex-shrink-0 mt-0.5" />
                   <div>
                     <strong className="text-white">Email:</strong>
-                    <p>vendors@danideclares.com | admin@danideclares.com</p>
+                    <p><a className="text-white underline" href={"mailto:" + siteConfig.emails.vendor}>{siteConfig.emails.vendor}</a><br/><a className="text-white underline" href={"mailto:" + siteConfig.emails.admin}>{siteConfig.emails.admin}</a></p>
                   </div>
                 </div>
               </div>

@@ -3,6 +3,7 @@ import {useLocation,Link} from 'react-router-dom';
 import {ArrowRight,Search,X} from 'lucide-react';
 import {destinationFor} from './ConnectPage';
 import {getFamilyVisuals} from '../data/serviceVisuals2026.js';
+import DirectInquiryLinks from '../components/DirectInquiryLinks.jsx';
 import {PACKAGE_INTAKE_SCOPE_GROUPS} from '../data/packageScopeInquiry2026.js';
 import {AUDIENCE_LABELS,AUDIENCE_BUCKETS,groupServicesByBucket,groupedServices} from '../data/serviceCatalogFamilies.js';
 
@@ -67,7 +68,7 @@ export default function CommercialCatalogPage({context='services'}){
     </div>
   </section>}
   <div id="service-discovery" className="max-w-7xl mx-auto scroll-mt-24 px-5 sm:px-8 py-10 md:py-14">
-   {error&&<div role="alert" className="p-4 mb-6 rounded-xl bg-red-50 border border-red-200 text-red-800">{error} <button type="button" onClick={()=>setLoadAttempt(n=>n+1)} className="underline font-bold">Try again</button> <Link to="/request-service" className="underline">Tell us what you need</Link></div>}
+   {error&&<div role="alert" className="p-4 mb-6 rounded-xl bg-red-50 border border-red-200 text-red-800">{error} <button type="button" onClick={()=>setLoadAttempt(n=>n+1)} className="underline font-bold">Try again</button> <Link to="/request-service" className="underline">Tell us what you need</Link><DirectInquiryLinks /></div>}
    {audienceBuckets&&<div className="max-w-3xl mx-auto mb-6 flex flex-wrap items-center justify-center gap-3 rounded-2xl bg-[#f8ecd0] border border-[#dfc78e] px-5 py-3 text-sm"><span className="text-[#5a1624]">Showing services for <strong>{AUDIENCE_LABELS[audience]||audience}</strong></span><Link to="/catalog" className="font-black uppercase tracking-wide text-xs text-[#855d15] hover:text-[#5a1624]">View all services</Link></div>}
    <div className="max-w-3xl mx-auto mb-12"><div className="relative"><Search className="absolute left-4 top-3.5 w-5 h-5 text-[#8c777b]"/><input value={q} onChange={e=>setQ(e.target.value)} placeholder="Search services…" aria-label="Search services" className="w-full pl-12 pr-12 py-4 rounded-2xl bg-white border border-[#e3d2a8] text-[#35272b] shadow-sm focus:outline-none focus:ring-2 focus:ring-[#d2a83f]"/>{q&&<button type="button" onClick={()=>setQ('')} aria-label="Clear search" className="absolute right-3 top-2.5 rounded-xl p-2 text-[#756469] hover:bg-[#f8ecd0]"><X className="w-5 h-5"/></button>}</div><p className="mt-3 text-center text-xs text-[#756469]">{isPackages?'Search the full catalog to define your package scope; quoted combinations depend on the specific work.':'Browse by service area. Exact options appear inside each one.'}</p></div>
    {loading?<div className="py-20 text-center text-[#756469]">Loading services…</div>:error?null:<><div className="mb-6"><p className="text-xs font-black uppercase tracking-[.14em] text-[#a8791c]">Service areas</p><h2 className="mt-1 text-3xl md:text-4xl font-black text-[#5a1624]">What do you need handled?</h2></div>

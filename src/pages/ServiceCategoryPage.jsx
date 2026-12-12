@@ -1,3 +1,4 @@
+import DirectInquiryLinks from '../components/DirectInquiryLinks.jsx';
 import React,{useEffect,useMemo,useState} from 'react';
 import {useParams,Link} from 'react-router-dom';
 import {ArrowRight,ChevronLeft} from 'lucide-react';
@@ -50,13 +51,13 @@ export default function ServiceCategoryPage(){
    <div className="relative max-w-6xl mx-auto px-5 sm:px-8 py-14 md:py-20">
     <Link to="/services" className="inline-flex items-center gap-1 text-sm font-black uppercase tracking-wide text-[#f0cf78] hover:text-white"><ChevronLeft className="w-4 h-4"/>All service areas</Link>
     <p className="mt-6 text-[#efce72] font-black uppercase tracking-[.2em] text-xs">DANI DECLARES • SERVICES</p>
-    <h1 className="mt-3 text-4xl sm:text-5xl font-black leading-[1.05] text-white">{match?match.bucket.label:loading?'Loading…':'Service area not found'}</h1>
+    <h1 className="mt-3 text-4xl sm:text-5xl font-black leading-[1.05] text-white">{match?match.bucket.label:loading?'Loading…':error?'Service information temporarily unavailable':'Service area not found'}</h1>
     {match&&<p className="max-w-2xl mt-5 text-lg text-[#f0e2e4] leading-relaxed">{match.bucket.tagline} {groups.length} service{groups.length===1?'':'s'} in this area.</p>}
    </div>
   </section>
   <section aria-label="Available services" className="max-w-5xl mx-auto px-5 sm:px-8 py-10 md:py-14">
-   {error&&<div className="p-4 mb-6 rounded-xl bg-red-50 border border-red-200 text-red-800">{error}</div>}
-   {loading?<div className="py-20 text-center text-[#756469]">Loading services…</div>:!match?<div className="rounded-2xl bg-white border border-[#ead9b3] p-10 text-center"><h2 className="text-xl font-black text-[#5a1624]">We couldn't find that service area</h2><p className="mt-2 text-[#756469]">It may have moved. <Link to="/services" className="font-black text-[#855d15] hover:text-[#5a1624]">Browse all service areas</Link>.</p></div>:<div className="space-y-10">{sections.map((section,i)=><div key={section.label||i}>{section.label&&<h2 className="mb-4 text-xs font-black uppercase tracking-[.15em] text-[#9b6b00]">{section.label}</h2>}<div className="space-y-4">{section.groups.map(([base,variants])=><ServiceCard key={base} base={base} variants={variants} hidePublicPrice={hidePublicPrice}/>)}</div></div>)}</div>}
+   {error&&<div role="alert" className="p-4 mb-6 rounded-xl bg-red-50 border border-red-200 text-red-800">{error}<DirectInquiryLinks /></div>}
+   {loading?<div className="py-20 text-center text-[#756469]">Loading services…</div>:error?null:!match?<div className="rounded-2xl bg-white border border-[#ead9b3] p-10 text-center"><h2 className="text-xl font-black text-[#5a1624]">We couldn't find that service area</h2><p className="mt-2 text-[#756469]">It may have moved. <Link to="/services" className="font-black text-[#855d15] hover:text-[#5a1624]">Browse all service areas</Link>.</p></div>:<div className="space-y-10">{sections.map((section,i)=><div key={section.label||i}>{section.label&&<h2 className="mb-4 text-xs font-black uppercase tracking-[.15em] text-[#9b6b00]">{section.label}</h2>}<div className="space-y-4">{section.groups.map(([base,variants])=><ServiceCard key={base} base={base} variants={variants} hidePublicPrice={hidePublicPrice}/>)}</div></div>)}</div>}
   </section>
  </div>;
 }
