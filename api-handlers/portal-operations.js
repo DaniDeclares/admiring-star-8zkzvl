@@ -3,6 +3,7 @@ import { getWorkClockSnapshot, applyWorkClockAction } from '../src/lib/operation
 import { captureServerException, flushServerSentry } from '../src/lib/serverSentry.js';
 import { getQuoteCatalog, createEstimate } from '../src/lib/operations/quoteBuilder2026.js';
 import { createEstimateAssignmentOffer, getProviderEstimateAssignments, getOwnerEstimateAssignments, respondToEstimateAssignment, respondToOwnerEstimateAssignment, resolveEstimateCounteroffer } from '../src/lib/operations/estimateAssignments2026.js';
+import { normalizeGovernedAssignments } from '../src/lib/operations/governedAssignments2026.js';
 import { provisionCustomerPortalAccount } from '../src/lib/operations/customerProvisioning2026.js';
 import { PROVIDER_AGREEMENT_VERSION } from '../src/data/providerAgreement.js';
 import { encryptTin, decryptTin, isW9EncryptionConfigured } from './_w9Crypto.js';
@@ -323,6 +324,24 @@ async function getOwnerControlSnapshot(supabase) {
     note:'These are source-specific records, not evidence that any new product was published, a lead was contacted, or money was collected. Explicit canonical autobuild candidate lineage is required to link PRs to promotion records; a release counts as verified only when execution and verification timestamp are recorded.'
   };
 
+  const governedAssignmentLabels = ['dd_governed_assignments','dd_governed_assignment_attempts','dd_governed_assignment_evaluations'];
+  const [governedAssignmentsRaw, governedAttemptsRaw, governedEvaluationsRaw] = (await Promise.all([
+    supabase.from('dd_governed_assignments')
+      .select('id,assignment_key,source_table,source_record_id,work_key,parent_assignment_id,intent,success_criteria,canonical_state,requested_by,authority,execution,retry_policy,business_outcome,current_attempt,state_reason,evaluator_version,verified_at,created_at,updated_at')
+      .order('updated_at',{ascending:false}).limit(250),
+    supabase.from('dd_governed_assignment_attempts')
+      .select('id,assignment_id,attempt_no,worker_id,execution_node,execution_mode,started_at,finished_at,target,actions_attempted,external_systems_touched,artifacts,external_receipts,side_effects,errors,worker_result,evidence_hash,created_at')
+      .order('created_at',{ascending:false}).limit(500),
+    supabase.from('dd_governed_assignment_evaluations')
+      .select('id,assignment_id,attempt_id,checks,decision,failure_code,failure_reason,required_next_action,evaluator_version,evaluated_at')
+      .order('evaluated_at',{ascending:false}).limit(500),
+  ])).map((result,i)=>tolerateMissingTable(result,governedAssignmentLabels[i]));
+  const governedAssignmentProjection = normalizeGovernedAssignments({
+    assignments: governedAssignmentsRaw.data || [],
+    attempts: governedAttemptsRaw.data || [],
+    evaluations: governedEvaluationsRaw.data || []
+  });
+
   if (degradedSources.length) {
     // Best-effort: a failure recording the diagnostic must never itself break
     // Owner HQ, which is exactly the bug this whole fix targets.
@@ -358,6 +377,8 @@ async function getOwnerControlSnapshot(supabase) {
     softwareBuildQueue: safeSoftwareBuildQueue.data || [],
     revenueAgents: revenueAgents.data || [],
     ownerAttention: ownerAttention.data || [],
+    assignmentSummary: governedAssignmentProjection.assignmentSummary,
+    assignments: governedAssignmentProjection.assignments,
     morningBrief: morningBrief.data || null,
     outcomePipeline,
     companyDomains: companyDomains.data || [],

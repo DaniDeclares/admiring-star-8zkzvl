@@ -60,6 +60,19 @@ function SystemCard({ system }) {
   return system.external ? <a href={system.href} target="_blank" rel="noreferrer" style={{textDecoration:'none'}}>{body}</a> : <Link to={system.href} style={{textDecoration:'none'}}>{body}</Link>;
 }
 
+function AssignmentRows({ rows = [], empty }) {
+  if (!rows.length) return <div className="portal-success">{empty}</div>;
+  return rows.slice(0,8).map(item => <details className="owner-command-details" key={item.id}>
+    <summary><strong>{item.title}</strong> · {item.canonicalState}</summary>
+    <div className="portal-row"><div><strong>Intent</strong><small>{item.intent}</small></div></div>
+    <div className="portal-row"><div><strong>Execution</strong><small>{item.worker?.name || 'Unassigned'} · {item.execution?.location || 'UNKNOWN'} · {item.execution?.node || 'node pending'} · {item.execution?.mode || 'mode pending'}</small></div></div>
+    {item.businessOutcome && <div className="portal-row"><div><strong>Business outcome</strong><small>{item.businessOutcome}</small></div></div>}
+    {item.evaluation && <div className="portal-row"><div><strong>Evaluator</strong><small>{item.evaluation.decision} · {item.evaluation.evaluatorVersion || 'version unavailable'}</small></div></div>}
+    {!!item.evidenceSummary?.length && <div className="portal-row"><div><strong>Evidence</strong><small>{item.evidenceSummary.join(' · ')}</small></div></div>}
+    {item.nextAction && <div className="portal-row"><div><strong>Next step</strong><small>{item.nextAction}</small></div></div>}
+  </details>);
+}
+
 export function OwnerStartWorking({ salesDue = 0 }) {
   return <section className="portal-card" aria-label="Start working">
     <div className="owner-command-section-head"><div><p className="portal-eyebrow">Start here</p><h2>Move today's work forward</h2><p className="owner-quiet">Open the existing sales queue to call, record outcomes, and follow up. Counts are dated actions to review, not confirmed buyers or permission to contact.</p></div></div>
@@ -135,6 +148,21 @@ function OwnerHq({ session }) {
 
       <OwnerStartWorking salesDue={metrics.salesDue} />
       <WorkClock mode="owner" session={session} />
+
+      <section className="portal-card" id="assignments" aria-label="Governed assignments">
+        <div className="owner-command-section-head"><div><p className="portal-eyebrow">Governed execution</p><h2>Unified assignment lifecycle</h2><p className="owner-quiet">Completion is shown only when the canonical assignment state is VERIFIED_COMPLETE. Source-system success remains evidence, not DANI completion.</p></div><span className="portal-pill" style={statusPillStyle((data?.assignmentSummary?.needsMe||0)>0?'HIGH':'GREEN')}>{data?.assignmentSummary?.needsMe||0} NEEDS ME</span></div>
+        <div className="portal-summary-grid">
+          <div className="portal-summary-tile"><strong>{data?.assignmentSummary?.needsMe||0}</strong><span>Needs Me</span></div>
+          <div className="portal-summary-tile"><strong>{data?.assignmentSummary?.active||0}</strong><span>Active</span></div>
+          <div className="portal-summary-tile"><strong>{data?.assignmentSummary?.verified||0}</strong><span>Verified</span></div>
+          <div className="portal-summary-tile"><strong>{data?.assignmentSummary?.failed||0}</strong><span>Failed</span></div>
+        </div>
+        <div className="owner-command-grid">
+          <section><h3>Needs Me</h3><AssignmentRows rows={data?.assignments?.needsMe||[]} empty="No governed assignments need owner action." /></section>
+          <section><h3>Active</h3><AssignmentRows rows={data?.assignments?.active||[]} empty="No governed assignments are active." /></section>
+        </div>
+        <details className="owner-command-details"><summary>Verified / History ({(data?.assignments?.history||[]).length})</summary><AssignmentRows rows={data?.assignments?.history||[]} empty="No governed assignment history yet." /></details>
+      </section>
 
       {brief && <section className="portal-card owner-command-brief"><div className="owner-command-section-head"><div><p className="portal-eyebrow">While you were away</p><h2>{brief.headline || 'DANI operating brief'}</h2><p>Verified state only · generated {brief.generated_at ? new Date(brief.generated_at).toLocaleString() : '—'}</p></div><span className="portal-pill" style={statusPillStyle(companyState)}>{companyState}</span></div><div className="portal-summary-grid"><a className="portal-summary-tile" href="#attention"><strong>{metrics.ownerAttention}</strong><span>Needs Danielle now</span></a><Link className="portal-summary-tile" to="/portal/operations?queue=sales"><strong>{metrics.salesDue}</strong><span>Revenue actions due</span></Link><Link className="portal-summary-tile" to="/portal/operations"><strong>{metrics.activeJobs}</strong><span>Active jobs</span></Link><a className="portal-summary-tile" href="#agents"><strong>{metrics.agentCompleted}</strong><span>Recent agent completions</span></a><a className="portal-summary-tile" href="#research"><strong>{brief.overnight_verified?.research_queued ?? metrics.researchOpen}</strong><span>Research in motion</span></a><Link className="portal-summary-tile" to="/portal/services"><strong>{supportLabel}</strong><span>Support-ready services</span></Link></div></section>}
 
