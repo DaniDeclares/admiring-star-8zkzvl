@@ -15,19 +15,9 @@ on:
       - 'scripts/test_replay_seed_services_prerequisite.py'
       - 'scripts/replay_skip_production_proofs.py'
       - 'scripts/test_replay_skip_production_proofs.py'
+  # A required check cannot be path-filtered or it remains pending on UI-only PRs.
   pull_request:
-    paths:
-      - '.github/workflows/dani-software-quality-loop.yml'
-      - 'supabase/migrations/**'
-      - 'supabase/production-ledger/**'
-      - 'supabase/config.toml'
-      - '.github/workflows/supabase-migration-replay.yml'
-      - 'scripts/replay_shim_provider_guard_format.py'
-      - 'scripts/test_replay_shim_provider_guard_format.py'
-      - 'scripts/replay_seed_services_prerequisite.py'
-      - 'scripts/test_replay_seed_services_prerequisite.py'
-      - 'scripts/replay_skip_production_proofs.py'
-      - 'scripts/test_replay_skip_production_proofs.py'
+    branches: [main]
   workflow_dispatch:
 
 permissions:

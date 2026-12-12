@@ -7,10 +7,10 @@ import './HomePage.css';
 
 const audiences = [
   { icon: Home, title: 'For your home', description: 'Household help, organization and everyday support.', to: '/catalog?audience=residents', label: 'Residents' },
-  { icon: Building2, title: 'For your properties', description: 'Make-ready, field coordination and property operations.', to: '/services/property', label: 'Property teams' },
-  { icon: MapPin, title: 'For your clients', description: 'Listing preparation, field support and coordination.', to: '/real-estate', label: 'Real estate' },
+  { icon: Building2, title: 'For your properties', description: 'Make-ready, field coordination and property operations.', to: '/services/property', label: 'Property Teams' },
+  { icon: MapPin, title: 'For your clients', description: 'Listing preparation, field support and coordination.', to: '/real-estate', label: 'Real Estate' },
   { icon: Briefcase, title: 'For your business', description: 'Administrative, creative and operational support.', to: '/services/business-solutions', label: 'Businesses' },
-  { icon: Landmark, title: 'For your organization', description: 'Facilities, logistics and procurement inquiries.', to: '/industries/government', label: 'Government & institutions' },
+  { icon: Landmark, title: 'For your organization', description: 'Facilities, logistics and procurement inquiries.', to: '/industries/government', label: 'Government + Institutions' },
 ];
 
 const inquiryEmail = 'mailto:' + siteConfig.emails.admin + '?subject=' + encodeURIComponent('Service inquiry — DANI DECLARES');
@@ -37,7 +37,7 @@ export default function HomePage() {
           </div>
           <figure className="dd-ch-hero-photo">
             <img src="/images/dani-batch/pexels-pavel-danilyuk-7937734.jpg" alt="Professionals planning work together" fetchPriority="high" />
-            <figcaption>Illustrative service setting</figcaption>
+            <figcaption>Illustrative photography of service settings, not DANI staff or past client projects.</figcaption>
           </figure>
         </div>
       </section>
@@ -46,7 +46,7 @@ export default function HomePage() {
         <div className="dd-ch-wrap">
           <div className="dd-ch-section-head">
             <div><p className="dd-ch-kicker">Find your starting point</p><h2 id="dd-ch-audience-title">What can we take off your list?</h2></div>
-            <Link className="dd-ch-text-link" to="/catalog">Browse all services <ArrowRight size={18} aria-hidden="true" /></Link>
+            <Link className="dd-ch-text-link" to="/catalog">Browse the full catalog <ArrowRight size={18} aria-hidden="true" /></Link>
           </div>
           <div className="dd-ch-audience-list">
             {audiences.map(({icon: Icon, title, description, to, label}) => (
@@ -57,9 +57,17 @@ export default function HomePage() {
               </Link>
             ))}
           </div>
+          <figure className="dd-ch-examples">
+            <div>
+              <img src="/images/dani-batch/pexels-rdne-5591641.jpg" alt="Organizing household storage" loading="lazy" />
+              <img src="/images/dani-batch/pexels-rdne-8293769.jpg" alt="Field professional documenting property conditions" loading="lazy" />
+              <img src="/images/dani-batch/pexels-thirdman-8469939.jpg" alt="People enjoying an event together" loading="lazy" />
+            </div>
+            <figcaption>Illustrative photography of service settings, not DANI staff or past client projects.</figcaption>
+          </figure>
           <div className="dd-ch-discover">
-            <Link to="/packages">Need several things handled? <strong>Explore package scopes</strong> <ArrowRight size={16} aria-hidden="true" /></Link>
-            <Link to="/shop">Looking for products or downloads? <strong>Visit the shop</strong> <ArrowRight size={16} aria-hidden="true" /></Link>
+            <Link to="/packages">Need several things handled? <strong>Define a package scope</strong> <ArrowRight size={16} aria-hidden="true" /></Link>
+            <Link to="/shop">Looking for products or downloads? <strong>Visit the DANI shop</strong> <ArrowRight size={16} aria-hidden="true" /></Link>
           </div>
         </div>
       </section>
@@ -76,10 +84,29 @@ export default function HomePage() {
         </div>
       </section>
 
-      <section className="dd-ch-seasonal" aria-labelledby="dd-ch-season-title">
-        <div className="dd-ch-wrap dd-ch-season-grid">
-          <article><p className="dd-ch-kicker">Seasonal support</p><h2 id="dd-ch-season-title">Finish the year with less on your list.</h2><p>Ask about holiday takedown, post-event resets and year-end administrative support. Availability and scope are confirmed before booking.</p><Link className="dd-ch-text-link" to="/request-service">Ask about seasonal work <ArrowRight size={18} aria-hidden="true" /></Link></article>
-          <article><p className="dd-ch-kicker">Holiday Mission · Community</p><h2>Your skills. Someone's next step.</h2><p>A separate community initiative for families, volunteers and organizations. Participation is not conditional on a purchase or donation, and does not guarantee assistance.</p><Link className="dd-ch-text-link" to="/holiday/community">Explore the Holiday Mission <ArrowRight size={18} aria-hidden="true" /></Link></article>
+      <section id="holiday-2026" className="dd-ch-seasonal" aria-labelledby="dd-ch-season-title">
+        <div className="dd-ch-wrap">
+          <p className="dd-ch-kicker">Holiday 2026 · Two distinct ways to connect</p>
+          <h2 id="dd-ch-season-title">Seasonal help. Community connection.</h2>
+          <div className="dd-ch-season-grid">
+            <article>
+              <p className="dd-ch-kicker">Holiday services &amp; products</p>
+              <h3>Finish the year with less on your list.</h3>
+              <p>Ask about holiday takedown, post-event resets and year-end administrative support. Availability and scope are confirmed before booking.</p>
+              <Link className="dd-ch-text-link" to="/request-service">Ask about seasonal work <ArrowRight size={18} aria-hidden="true" /></Link>
+              <div className="dd-ch-season-links"><Link to="/catalog">Explore services</Link><Link to="/shop">Shop DANI</Link></div>
+            </article>
+            <article>
+              <p className="dd-ch-kicker">Holiday Mission · Community participation</p>
+              <h3>Your Skills. Someone's Next Step.</h3>
+              <p>Families, volunteers, businesses and organizations can privately express interest or offer skills, resources and introductions. Participation does not require a purchase or donation. This is not a guarantee of aid, funding or housing placement.</p>
+              <Link className="dd-ch-text-link" to="/holiday/community">Explore the Holiday Mission <ArrowRight size={18} aria-hidden="true" /></Link>
+              <details className="dd-ch-mission-invitation">
+                <summary>View the approved Holiday Mission invitation</summary>
+                <figure><img src="https://cdn.shopify.com/s/files/1/0763/0825/0763/files/DANI_Holiday_Mission_Contributor_Flyer_2026_Approved.png?v=1794112626" alt="Approved DANI Holiday Mission contributor flyer" loading="lazy" /><figcaption>Approved Holiday Mission invitation</figcaption></figure>
+              </details>
+            </article>
+          </div>
         </div>
       </section>
       <section className="dd-ch-close" aria-labelledby="dd-ch-close-title">
