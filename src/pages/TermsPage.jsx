@@ -1,9 +1,10 @@
+import './PublicJourney.css';
 import React from 'react';
 import { Helmet } from 'react-helmet-async';
 
 export default function TermsPage() {
   return (
-    <main style={{ backgroundColor: '#F8F5F1', fontFamily: 'sans-serif', color: '#333', padding: '60px 20px' }}>
+    <div className="dd-j-legal" style={{ backgroundColor: 'var(--dd-ivory)', fontFamily: 'var(--dd-font-sans)', color: 'var(--dd-ink)', padding: '32px 20px' }}>
       <Helmet><title>Terms of Service | DANI DECLARES LLC</title></Helmet>
       <article style={{ maxWidth: '860px', margin: '0 auto', lineHeight: 1.7 }}>
         <h1 style={{ color: '#8B1E2E' }}>Terms of Service</h1>
@@ -55,6 +56,6 @@ export default function TermsPage() {
 
         <p style={{ marginTop: '40px', fontSize: '0.9rem' }}><em>These Terms are an operational website terms notice and are not legal advice. Service-specific contracts and legally required disclosures control where they expressly differ from these general website terms.</em></p>
       </article>
-    </main>
+    </div>
   );
 }

@@ -1,6 +1,7 @@
 import React from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { Helmet } from 'react-helmet-async';
+import './PublicJourney.css';
 
 const PATHS = [
   { title: 'Request a service', detail: 'Home, property, business, event or institutional work. Select the service and receive a governed quote or next step.', path: '/request-service', button: 'Request service' },
@@ -54,26 +55,24 @@ export default function ConnectPage() {
   const { search } = useLocation();
   return <div className="min-h-screen bg-[var(--dd-ivory)] text-[var(--dd-ink)]">
     <Helmet><title>Get Connected | DANI DECLARES LLC</title><meta name="description" content="Three easy ways to connect with DANI: request multi-service execution, join the Holiday Mission, or build a business relationship." /></Helmet>
-    <header className="relative overflow-hidden bg-[var(--dd-burgundy-deep)] text-white">
-      <div aria-hidden="true" className="pointer-events-none absolute -right-20 -top-48 h-[480px] w-[480px] rounded-full border border-[var(--dd-gold-soft)] opacity-20 sm:right-16" />
-      <div aria-hidden="true" className="pointer-events-none absolute -right-32 top-0 h-[540px] w-[540px] rounded-full border border-[var(--dd-gold-soft)] opacity-10 sm:right-0" />
-      <div className="relative mx-auto max-w-6xl px-5 py-14 sm:px-8 sm:py-20 lg:py-24">
-        <p className="text-xs font-extrabold uppercase tracking-[.19em] text-[var(--dd-gold-soft)]">DANI DECLARES LLC <span aria-hidden="true">·</span> WE HANDLE THE EXECUTION</p>
-        <div className="mt-7 grid items-center gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(300px,.72fr)] lg:gap-14">
+    <header className="dd-j-hero">
+      <div className="dd-j-wrap py-7 md:py-10">
+        <p className="dd-j-kicker">DANI DECLARES LLC <span aria-hidden="true">·</span> WE HANDLE THE EXECUTION</p>
+        <div className="grid items-center gap-6 lg:grid-cols-[minmax(0,1.45fr)_minmax(220px,.55fr)]">
           <div className="max-w-4xl">
-            <h1 style={{color:'var(--dd-white)'}} className="text-4xl font-bold leading-[1.08] tracking-tight sm:text-6xl">A clear place to start.<br /><span className="text-[var(--dd-gold-soft)]">Whatever brings you here.</span></h1>
-            <p className="mt-6 max-w-2xl text-base leading-8 text-[var(--dd-cream)] sm:text-lg">Need work handled? Want to support our community mission? Interested in working with DANI? Choose the path that fits. We’ll keep each request in the right workflow.</p>
+            <h1 >A clear place to start.<br /><span className="text-[var(--dd-burgundy)]">Whatever brings you here.</span></h1>
+            <p className="dd-j-copy">Need work handled? Want to support our community mission? Interested in working with DANI? Choose the path that fits. We’ll keep each request in the right workflow.</p>
           </div>
-          <figure className="relative m-0 max-w-lg lg:max-w-none">
+          <figure className="hidden lg:block relative m-0">
             <div className="absolute -inset-2 rounded-[1.7rem] border border-[var(--dd-gold-soft)] opacity-50" aria-hidden="true" />
-            <img src="/images/dani-batch/pexels-pavel-danilyuk-7937330.jpg" alt="Property professionals walking through a space together" className="relative h-52 w-full rounded-3xl object-cover object-center shadow-xl sm:h-64 lg:h-72" fetchPriority="high" />
+            <img src="/images/dani-batch/pexels-pavel-danilyuk-7937330.jpg" alt="Property professionals walking through a space together" className="w-full object-cover rounded-lg" fetchPriority="high" />
             <figcaption className="sr-only">Photography represents the range of work DANI helps coordinate; it does not depict a specific completed client project.</figcaption>
           </figure>
         </div>
-        <nav aria-label="Choose your starting point" className="mt-10 grid gap-3 sm:grid-cols-3">
-          <a href="#get-work-handled" className="rounded-xl border border-white/25 bg-white/10 p-5 transition hover:bg-white/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--dd-gold-soft)]"><span className="block text-[11px] font-bold uppercase tracking-[.18em] text-[var(--dd-gold-soft)]">01 · Services</span><span className="mt-2 flex items-center justify-between text-lg font-bold text-white">Get Work Handled <span aria-hidden="true">↘</span></span></a>
-          <a href="#holiday-mission" className="rounded-xl border border-white/25 bg-white/10 p-5 transition hover:bg-white/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--dd-gold-soft)]"><span className="block text-[11px] font-bold uppercase tracking-[.18em] text-[var(--dd-gold-soft)]">02 · Community</span><span className="mt-2 flex items-center justify-between text-lg font-bold text-white">Join the Holiday Mission <span aria-hidden="true">↘</span></span></a>
-          <a href="#work-with-dani" className="rounded-xl border border-white/25 bg-white/10 p-5 transition hover:bg-white/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--dd-gold-soft)]"><span className="block text-[11px] font-bold uppercase tracking-[.18em] text-[var(--dd-gold-soft)]">03 · Opportunities</span><span className="mt-2 flex items-center justify-between text-lg font-bold text-white">Work With DANI <span aria-hidden="true">↘</span></span></a>
+        <nav aria-label="Choose your starting point" className="mt-5 grid gap-2 sm:grid-cols-3">
+          <a href="#get-work-handled" className="dd-j-topic"><span className="block text-[11px] font-bold uppercase tracking-[.18em] text-[var(--dd-burgundy)]">01 · Services</span><span className="mt-2 flex items-center justify-between text-base font-bold text-[var(--dd-burgundy-deep)]">Get Work Handled <span aria-hidden="true">↘</span></span></a>
+          <a href="#holiday-mission" className="dd-j-topic"><span className="block text-[11px] font-bold uppercase tracking-[.18em] text-[var(--dd-burgundy)]">02 · Community</span><span className="mt-2 flex items-center justify-between text-base font-bold text-[var(--dd-burgundy-deep)]">Join the Holiday Mission <span aria-hidden="true">↘</span></span></a>
+          <a href="#work-with-dani" className="dd-j-topic"><span className="block text-[11px] font-bold uppercase tracking-[.18em] text-[var(--dd-burgundy)]">03 · Opportunities</span><span className="mt-2 flex items-center justify-between text-base font-bold text-[var(--dd-burgundy-deep)]">Work With DANI <span aria-hidden="true">↘</span></span></a>
         </nav>
       </div>
     </header>

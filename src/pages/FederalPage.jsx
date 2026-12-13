@@ -1,5 +1,7 @@
 import React from 'react';
 import { Helmet } from 'react-helmet-async';
+import { TopicInquiry } from '../components/InquiryServiceDirectory.jsx';
+import './PublicJourney.css';
 
 const GovConLayout = () => {
   const card = { backgroundColor: '#fff', padding: '28px', borderRadius: '8px', boxShadow: '0 4px 15px rgba(0,0,0,0.04)' };
@@ -8,17 +10,18 @@ const GovConLayout = () => {
     <div style={{ backgroundColor: '#F8F5F1', fontFamily: 'sans-serif', color: '#333', paddingBottom: '60px' }}>
       <Helmet><title>Government &amp; Institutional Procurement | DANI DECLARES LLC</title></Helmet>
 
-      <div style={{ backgroundImage: 'linear-gradient(180deg, rgba(139,30,46,0.85), rgba(45,12,16,0.9)), url(/images/stock/court%20building%20exterior.jpg)', backgroundSize: 'cover', backgroundPosition: 'center', color: '#fff', padding: '60px 20px', textAlign: 'center' }}>
-        <h1 style={{ fontSize: '38px', margin: '0 0 12px 0', fontWeight: 'bold' }}>Government &amp; Institutional Procurement</h1>
-        <p style={{ fontSize: '18px', maxWidth: '840px', margin: '0 auto 24px auto', lineHeight: '1.5', opacity: '0.95' }}>
+      <div style={{ background: 'var(--dd-cream)', color: 'var(--dd-ink)', padding: '28px 20px', textAlign: 'left' }}>
+        <h1 style={{ fontSize: 'clamp(2rem, 4vw, 3rem)', margin: '0 auto 12px', maxWidth: '1000px', fontWeight: 'bold', color:'var(--dd-burgundy-deep)' }}>Government &amp; Institutional Procurement</h1>
+        <p style={{ fontSize: '18px', maxWidth: '1000px', margin: '0 auto 24px auto', lineHeight: '1.5', opacity: '0.95' }}>
           DANI DECLARES LLC provides execution-focused facility, field, administrative, logistics, supply and production support for public-sector and institutional procurement. We translate defined scopes into coordinated execution, documentation, delivery and closeout.
         </p>
-        <p style={{ fontSize: '15px', maxWidth: '800px', margin: '0 auto 24px auto', lineHeight: '1.5', opacity: '0.9' }}>
+        <p style={{ fontSize: '15px', maxWidth: '1000px', margin: '0 auto 24px auto', lineHeight: '1.5', opacity: '0.9' }}>
           Procurement pathways may include federal, state, county, municipal, public authority, education, healthcare, and other institutional buyers through prime, subcontract, teaming and other solicitation-defined structures.
         </p>
-        <div style={{ display: 'inline-flex', gap: '20px', flexWrap: 'wrap', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.15)', padding: '12px 24px', borderRadius: '6px', backdropFilter: 'blur(4px)', fontWeight: 'bold', border: '1px solid rgba(255,255,255,0.2)' }}>
-          <span>UEI: <span style={{ color: '#D4AF37' }}>TD4TSG48LHN9</span></span>
-          <span style={{ borderLeft: '1px solid rgba(255,255,255,0.3)', paddingLeft: '20px' }}>CAGE: <span style={{ color: '#D4AF37' }}>Pending SAM verification</span></span>
+        <div className="dd-j-actions" style={{maxWidth:'1000px',margin:'0 auto 18px'}}><TopicInquiry title="Procurement or teaming" vendor /><a className="dd-j-text" href="/request-service?channelType=B2G">Request procurement support</a></div>
+        <div style={{ display: 'inline-flex', gap: '20px', flexWrap: 'wrap', justifyContent: 'center', backgroundColor: 'var(--dd-ivory)', padding: '12px 24px', borderRadius: '6px', backdropFilter: 'blur(4px)', fontWeight: 'bold', border: '1px solid var(--dd-border-gold)' }}>
+          <span>UEI: <span style={{ color: 'var(--dd-burgundy)' }}>TD4TSG48LHN9</span></span>
+          <span style={{ borderLeft: '1px solid rgba(255,255,255,0.3)', paddingLeft: '20px' }}>CAGE: <span style={{ color: 'var(--dd-burgundy)' }}>Pending SAM verification</span></span>
         </div>
       </div>
 
@@ -129,7 +132,7 @@ const GovConLayout = () => {
       </div>
 
       <div style={{ textAlign: 'center', marginTop: '10px' }}>
-        <a href="/request-service" style={{ backgroundColor: '#8B1E2E', color: '#fff', padding: '14px 28px', textDecoration: 'none', borderRadius: '4px', fontWeight: 'bold', display: 'inline-block' }}>Request Procurement / Teaming Support &rarr;</a>
+        <a href="/request-service?channelType=B2G" style={{ backgroundColor: '#8B1E2E', color: '#fff', padding: '14px 28px', textDecoration: 'none', borderRadius: '4px', fontWeight: 'bold', display: 'inline-block' }}>Request Procurement / Teaming Support &rarr;</a>
       </div>
     </div>
   );

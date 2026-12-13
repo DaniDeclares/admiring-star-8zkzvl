@@ -2,10 +2,12 @@ import React from "react";
 import { Helmet } from "react-helmet-async";
 import { Link } from "react-router-dom";
 import "./FacilityVisitsPage.css";
+import { TopicInquiry } from "../components/InquiryServiceDirectory.jsx";
+import "./PublicJourney.css";
 
 export default function FacilityVisitsPage() {
   return (
-    <main className="facility-visits-page">
+    <div className="facility-visits-page">
       <Helmet>
         <title>Facility Visits • Dani Declares</title>
         <meta
@@ -18,10 +20,9 @@ export default function FacilityVisitsPage() {
         <p className="facility-visits-eyebrow">Mobile Notary Services</p>
         <h1>Facility visits with clear, coordinated steps.</h1>
         <p>
-          We provide mobile notary support for facilities that require on-site
-          coordination. Visits are available on a limited basis and are confirmed
-          after travel details are reviewed.
+          Ask about mobile notary coordination for facilities. Each visit requires confirmation of an appropriately qualified provider, facility access, travel and availability before scheduling.
         </p>
+        <div className="dd-j-actions"><TopicInquiry title="Facility visit"/><Link className="dd-j-text" to="/request-service?channelType=B2C">Request a facility visit →</Link></div>
         <div className="facility-visits-badges">
           <span>Hospitals</span>
           <span>Nursing homes & assisted living</span>
@@ -36,20 +37,16 @@ export default function FacilityVisitsPage() {
           <h2>How it works</h2>
           <ol className="facility-visits-steps">
             <li>
-              <strong>Book:</strong> Share the signer, facility, and document
-              details in your booking request.
+              <strong>Request:</strong> Describe the visit and facility requirements. Do not email confidential documents in the initial inquiry.
             </li>
             <li>
-              <strong>Confirm travel:</strong> We coordinate access with the
-              facility and confirm the travel window.
+              <strong>Review:</strong> Confirm authorized provider availability, facility access and travel.
             </li>
             <li>
-              <strong>Pay:</strong> Complete payment once travel is confirmed to
-              hold your appointment.
+              <strong>Approve:</strong> Review the confirmed scope, fees and payment terms.
             </li>
             <li>
-              <strong>Meet on-site:</strong> We arrive at the approved time and
-              complete the signing on location.
+              <strong>Meet on-site:</strong> A qualified provider completes the agreed work only after confirmation.
             </li>
           </ol>
         </div>
@@ -79,14 +76,14 @@ export default function FacilityVisitsPage() {
           </p>
         </div>
         <div className="facility-visits-actions">
-          <Link to="/book?service=notary" className="btn btn--primary">
-            Book an Appointment
+          <Link to="/request-service?channelType=B2C" className="btn btn--primary">
+            Request availability
           </Link>
           <p className="facility-visits-note">
-            Appointments are not confirmed until payment is completed.
+            A request or payment alone does not confirm provider authorization or an appointment.
           </p>
         </div>
       </section>
-    </main>
+    </div>
   );
 }

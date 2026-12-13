@@ -1,6 +1,9 @@
 import React,{useEffect,useMemo,useState} from 'react';
 import {ArrowRight,Briefcase,Clock3,FileText,Home,Image as ImageIcon,KeyRound,Mail,MapPinned,Package,Send,UsersRound} from 'lucide-react';
 import {Link} from 'react-router-dom';
+import {siteConfig} from '../data/siteConfig';
+import DirectInquiryLinks from '../components/DirectInquiryLinks.jsx';
+import './PublicJourney.css';
 
 const money=value=>Number.isFinite(Number(value))&&Number(value)>0?`$${Number(value).toLocaleString('en-US',{maximumFractionDigits:2})}`:null;
 const formatPrice=service=>{
@@ -32,32 +35,32 @@ export default function RealEstatePage(){
   const servicesBySku=useMemo(()=>new Map(services.map(service=>[service.serviceId,service])),[services]);
   const grouped=useMemo(()=>serviceGroups.map(group=>({...group,services:group.skus.map(sku=>servicesBySku.get(sku)).filter(Boolean)})).filter(group=>group.services.length),[servicesBySku]);
 
-  return <div className="min-h-screen bg-[#fffaf1] text-[#302226]">
-    <section className="bg-[#2b0c15] text-white overflow-hidden">
-      <div className="max-w-6xl mx-auto px-5 sm:px-8 py-16 md:py-24">
+  return <div className="dd-j-page">
+    <section className="dd-j-hero overflow-hidden">
+      <div className="dd-j-wrap py-7 md:py-10">
         <div className="max-w-4xl">
-          <p className="text-[#efce72] font-black uppercase tracking-[.2em] text-xs">DANI DECLARES • REAL ESTATE OFFICES & BROKERAGES</p>
-          <h1 className="mt-5 text-4xl sm:text-5xl md:text-6xl font-black leading-[1.04] text-white">Keep the transaction moving. Keep the client experience polished.</h1>
-          <p className="mt-6 max-w-3xl text-lg md:text-xl text-[#eadcdf] leading-relaxed">Operational support for real estate professionals and brokerages — from listing readiness and property access to closing-day support, media coordination, open houses and transaction logistics.</p>
-          <div className="mt-8 flex flex-wrap gap-3">
-            <Link to="/request-service?category=REAL_ESTATE&channelType=B2B_RE" className="inline-flex items-center gap-2 rounded-xl bg-[#d7b980] px-5 py-3.5 font-black text-[#2b0c15]">Request real-estate support <ArrowRight className="w-5 h-5"/></Link>
-            <a href="mailto:contact@danideclares.com?subject=Real%20Estate%20Partnership" className="inline-flex items-center gap-2 rounded-xl border border-[#d7b980]/70 px-5 py-3.5 font-bold text-white"><Mail className="w-5 h-5"/> Talk with DANI</a>
+          <p className="dd-j-kicker">DANI DECLARES • REAL ESTATE OFFICES & BROKERAGES</p>
+          <h1>Keep the transaction moving. Keep the client experience polished.</h1>
+          <p className="dd-j-copy">Operational support for real estate professionals and brokerages — from listing readiness and property access to closing-day support, media coordination, open houses and transaction logistics.</p>
+          <div className="dd-j-actions">
+            <Link to="/request-service?category=REAL_ESTATE&channelType=B2B_RE" className="dd-j-button">Request real-estate support <ArrowRight className="w-5 h-5"/></Link>
+            <a href={'mailto:' + siteConfig.emails.vendor + '?subject=Real%20Estate%20Partnership'} className="dd-j-text"><Mail className="w-5 h-5"/> Talk with DANI</a>
           </div>
         </div>
-        <div className="mt-14 grid sm:grid-cols-3 gap-4 max-w-4xl">
-          {[['Before the listing','Preparation, readiness and access support'],['During the listing','Media, showings and open-house support'],['Through closing','Documents, appointments and transaction logistics']].map(([title,text])=><div key={title} className="rounded-2xl border border-white/10 bg-white/5 p-5"><div className="font-black text-[#f0cf78]">{title}</div><p className="mt-2 text-sm leading-6 text-[#dbcdd0]">{text}</p></div>)}
+        <div className="mt-6 grid sm:grid-cols-3 gap-3 max-w-4xl">
+          {[['Before the listing','Preparation, readiness and access support'],['During the listing','Media, showings and open-house support'],['Through closing','Documents, appointments and transaction logistics']].map(([title,text])=><div key={title} className="dd-j-contact-card"><div className="font-bold text-[var(--dd-burgundy)]">{title}</div><p className="dd-j-copy">{text}</p></div>)}
         </div>
       </div>
     </section>
 
-    <main className="max-w-6xl mx-auto px-5 sm:px-8 py-12 md:py-16">
+    <div className="max-w-6xl mx-auto px-5 sm:px-8 py-12 md:py-16">
       <section className="max-w-3xl mb-12">
-        <p className="text-xs font-black uppercase tracking-[.18em] text-[#a8791c]">One channel. Twenty canonical services.</p>
+        <p className="text-xs font-black uppercase tracking-[.18em] text-[#a8791c]">Support for real estate professionals</p>
         <h2 className="mt-2 text-3xl md:text-4xl font-black text-[#5a1624]">Support that fits the moment.</h2>
         <p className="mt-4 text-[#6d5b60] leading-7">Choose the work you need handled. Fixed-price services show their current catalog reference; services requiring outside procurement, configuration or scope review are presented as quote-required rather than inventing a price.</p>
       </section>
 
-      {error&&<div className="mb-8 rounded-2xl border border-red-200 bg-red-50 p-5 text-red-800">{error}</div>}
+      {error&&<div role="alert" className="dd-j-status"><strong>Live real-estate service options are temporarily unavailable.</strong><p className="dd-j-copy">Ask us about these inquiry topics; availability and pricing are not confirmed.</p><ul className="list-disc pl-5 mb-4">{serviceGroups.map(g=><li key={g.label}>{g.label}</li>)}</ul><DirectInquiryLinks /></div>}
       {loading?<div className="rounded-3xl border border-[#ead9b3] bg-white p-12 text-center text-[#6d5b60]">Loading the real-estate service catalog…</div>:<div className="space-y-10">
         {grouped.map(group=>{const Icon=group.icon;return <section key={group.label}>
           <div className="flex items-center gap-3 mb-4"><span className="rounded-xl bg-[#f3e8cf] p-2.5 text-[#6b1f2b]"><Icon className="w-5 h-5"/></span><div><p className="text-xs font-black uppercase tracking-[.14em] text-[#a8791c]">Service group</p><h3 className="text-2xl font-black text-[#5a1624]">{group.label}</h3></div></div>
@@ -95,6 +98,6 @@ export default function RealEstatePage(){
       <section className="mt-8 rounded-2xl border border-[#e3d2a8] bg-[#f8ecd0] p-5 text-sm text-[#6d5b60] leading-6">
         <strong className="text-[#5a1624]">Commercial note:</strong> Real-estate requests are handled through the brokerage/real-estate channel. Published catalog references are not a guarantee of instant appointment or field availability; scope, timing, fulfillment and any required third-party procurement are confirmed through the request process.
       </section>
-    </main>
+    </div>
   </div>;
 }
