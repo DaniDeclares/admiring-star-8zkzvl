@@ -1,9 +1,10 @@
+import './PublicJourney.css';
 import React from 'react';
 import { Helmet } from 'react-helmet-async';
 
 export default function PrivacyPage() {
   return (
-    <main style={{ backgroundColor: '#F8F5F1', fontFamily: 'sans-serif', color: '#333', padding: '60px 20px' }}>
+    <div className="dd-j-legal" style={{ backgroundColor: 'var(--dd-ivory)', fontFamily: 'var(--dd-font-sans)', color: 'var(--dd-ink)', padding: '32px 20px' }}>
       <Helmet><title>Privacy Policy | DANI DECLARES LLC</title></Helmet>
       <article style={{ maxWidth: '860px', margin: '0 auto', lineHeight: 1.7 }}>
         <h1 style={{ color: '#8B1E2E' }}>Privacy Policy</h1>
@@ -24,6 +25,6 @@ export default function PrivacyPage() {
         <h2>12. Contact</h2><p>DANI DECLARES LLC<br />Phone: (470) 485-7173<br />Email: admin@danideclares.com</p>
         <p style={{ marginTop: '40px', fontSize: '0.9rem' }}><em>This Privacy Policy is an operational website notice and is not legal advice. DANI DECLARES will update it as its services, systems, jurisdictions, and applicable legal requirements change.</em></p>
       </article>
-    </main>
+    </div>
   );
 }

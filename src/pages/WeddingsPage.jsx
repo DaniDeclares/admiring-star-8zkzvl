@@ -5,6 +5,9 @@ import { getServiceSections, servicePages } from "../data/services.js";
 import TravelFeesBlock from "../components/TravelFeesBlock.jsx";
 import ServiceCta from "../components/ServiceCta.jsx";
 import "./WeddingsPage.css";
+import { Link } from "react-router-dom";
+import { TopicInquiry } from "../components/InquiryServiceDirectory.jsx";
+import "./PublicJourney.css";
 
 // These filenames live under public/weddings/ (not public/images/weddings/,
 // which doesn't exist -- every one of these was 404ing before this fix).
@@ -29,18 +32,19 @@ export default function WeddingsPage() {
   const sections = getServiceSections(servicePages.weddings);
 
   return (
-    <main className="weddings-page">
+    <div className="weddings-page">
       <Helmet>
         <title>Officiant Services • Dani Declares</title>
         <meta
           name="description"
-          content="Wedding officiant services including elopements, courthouse-style ceremonies, and custom ceremonies with clear pricing."
+          content="Wedding officiant inquiries including elopements, courthouse-style and custom ceremonies. Scope, availability and quote are confirmed before booking."
         />
       </Helmet>
 
       <header className="weddings-hero">
         <h1>Officiant Services</h1>
-        <p>Thoughtful, personalized ceremonies across Georgia.</p>
+        <p>Thoughtful, personalized ceremony inquiries. We confirm scope, location, qualified availability and a quote before booking.</p>
+        <div className="dd-j-actions"><TopicInquiry title="Ceremony"/><Link className="dd-j-text" to="/request-service?service=DNI-10A-022">Request a ceremony quote →</Link></div>
       </header>
 
       {sections.map((section) => (
@@ -51,7 +55,7 @@ export default function WeddingsPage() {
             {section.items.map((pkg) => (
               <div className="package-card" key={pkg.name}>
                 <h3>{pkg.name}</h3>
-                <p className="package-price">{pkg.price}</p>
+                <p className="package-price">Request a confirmed quote</p>
                 {pkg.details && <p className="package-desc">{pkg.details}</p>}
               </div>
             ))}
@@ -62,7 +66,7 @@ export default function WeddingsPage() {
       <TravelFeesBlock />
 
       <section className="gallery-section">
-        <h2>Real Weddings & Inspiration</h2>
+        <h2>Wedding inspiration</h2>
         <div className="gallery-grid">
           {GALLERY_IMAGES.map((filename) => (
             <div className="gallery-img-wrapper" key={filename}>
@@ -80,10 +84,10 @@ export default function WeddingsPage() {
       <section className="why-choose">
         <h2>Why Choose Dani Declares?</h2>
         <ul>
-          <li>Licensed & ordained officiant serving all of Georgia</li>
-          <li>Pop-up and destination ceremonies for any budget</li>
+          <li>Officiant eligibility and service area confirmed for each ceremony</li>
+          <li>Scope and budget reviewed for each ceremony</li>
           <li>Rehearsal coordination, decor setup, and vendor liaison</li>
-          <li>Flexible payment options with instant online booking</li>
+          <li>Payment terms and appointment confirmed after review</li>
           <li>Specialized in intimate, creative, and multicultural ceremonies</li>
         </ul>
       </section>
@@ -95,9 +99,9 @@ export default function WeddingsPage() {
           booking. Pass the real canonical_sku directly instead. */}
       <ServiceCta
         serviceId="officiant"
-        bookingLabel="Book Officiant Consultation"
+        bookingLabel="Request Officiant Consultation"
         link="/request-service?service=DNI-10A-022"
       />
-    </main>
+    </div>
   );
 }

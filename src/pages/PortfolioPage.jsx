@@ -2,6 +2,7 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { Helmet } from 'react-helmet-async';
+import './PublicJourney.css';
 import { ArrowRight, Briefcase, Building2, CheckCircle2, FileText, Home, Landmark, MapPin, Store } from 'lucide-react';
 
 const lanes = [
@@ -29,21 +30,21 @@ export default function PortfolioPage() {
         <meta name="description" content="DANI DECLARES coordinates resident, property, real estate, business, event, logistics, creative, administrative and institutional support through one operating partner." />
       </Helmet>
 
-      <section className="bg-[#45141d] text-white">
-        <div className="max-w-7xl mx-auto px-5 sm:px-8 py-20 md:py-28">
-          <p className="text-[#e5d2a5] text-xs font-black uppercase tracking-[.2em]">One company • multiple ways to work with us</p>
-          <h1 className="mt-4 max-w-5xl text-4xl sm:text-6xl md:text-7xl font-black leading-[.98]">
+      <section className="dd-j-hero">
+        <div className="dd-j-wrap py-7 md:py-10">
+          <p className="dd-j-kicker">One company • multiple ways to work with us</p>
+          <h1>
             More than one service.
-            <span className="block text-[#d9b65a]">One accountable place to start.</span>
+            <span className="block text-[var(--dd-burgundy)]">One accountable place to start.</span>
           </h1>
-          <p className="mt-7 max-w-3xl text-lg md:text-xl leading-relaxed text-white/80">
+          <p className="dd-j-copy">
             DANI DECLARES helps people and organizations get work handled across homes, properties, real estate, businesses, events, logistics, creative production and institutional operations.
           </p>
-          <div className="mt-9 flex flex-col sm:flex-row gap-3">
-            <Link to="/request-service" className="inline-flex items-center justify-center rounded-xl bg-[#c9a45c] px-7 py-4 text-[#45141d] font-black">
+          <div className="dd-j-actions">
+            <Link to="/request-service" className="dd-j-button">
               Tell us what you need <ArrowRight className="ml-2 w-5 h-5" />
             </Link>
-            <Link to="/catalog" className="inline-flex items-center justify-center rounded-xl border border-white/30 px-7 py-4 text-white font-black">
+            <Link to="/catalog" className="dd-j-text">
               Browse services
             </Link>
           </div>

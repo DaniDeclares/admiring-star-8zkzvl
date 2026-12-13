@@ -1,6 +1,7 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { Helmet } from 'react-helmet-async';
+import './PublicJourney.css';
 import { ArrowRight, Briefcase, Home, Building2 } from 'lucide-react';
 
 const areas = [
@@ -15,21 +16,20 @@ export default function AboutPage() {
       <title>About DANI DECLARES LLC | We Handle The Execution</title>
       <meta name="description" content="Learn how DANI DECLARES helps households, property teams, real-estate professionals, businesses and institutions move work forward through clear service and project pathways." />
     </Helmet>
-    <section className="relative overflow-hidden bg-[#45141d] text-white">
-      <div aria-hidden="true" className="pointer-events-none absolute -right-40 -top-40 h-96 w-96 rounded-full border border-[#c9a45c]/40" />
-      <div className="relative mx-auto grid max-w-7xl items-center gap-10 px-5 py-14 sm:px-8 sm:py-20 lg:grid-cols-[1.1fr_.9fr]">
+    <section className="dd-j-hero has-photo">
+      <div className="dd-j-wrap dd-j-hero-inner">
         <div>
-          <p className="text-xs font-black uppercase tracking-[.22em] text-[#e3bd78]">DANI DECLARES LLC · About us</p>
-          <h1 style={{color:'#fff'}} className="mt-5 text-4xl font-black leading-tight sm:text-5xl lg:text-6xl">We Handle The Execution.</h1>
-          <p className="mt-6 max-w-2xl text-lg leading-8 text-[#f4e9e5]">DANI brings household, property, business, real-estate, creative, event and institutional needs into one coordinated relationship. Tell us what you need accomplished—even if it spans several services—and we’ll review the right scope and execution path.</p>
-          <div className="mt-8 flex flex-wrap gap-3">
-            <Link to="/request-service" className="inline-flex min-h-[46px] items-center rounded-xl bg-[#d9b65a] px-6 py-3 text-sm font-black text-[#45141d] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">Start with your need <ArrowRight className="ml-2 h-4 w-4" /></Link>
-            <Link to="/catalog" className="inline-flex min-h-[46px] items-center rounded-xl border border-white/40 px-6 py-3 text-sm font-black text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">Explore services</Link>
+          <p className="dd-j-kicker">DANI DECLARES LLC · About us</p>
+          <h1>We Handle The Execution.</h1>
+          <p className="dd-j-copy">DANI brings household, property, business, real-estate, creative, event and institutional needs into one coordinated relationship. Tell us what you need accomplished—even if it spans several services—and we’ll review the right scope and execution path.</p>
+          <div className="dd-j-actions">
+            <Link to="/request-service" className="dd-j-button">Start with your need <ArrowRight className="ml-2 h-4 w-4" /></Link>
+            <Link to="/catalog" className="dd-j-text">Explore services</Link>
           </div>
         </div>
-        <figure className="m-0 rounded-3xl border border-white/20 bg-white/10 p-3 shadow-lg">
-          <img src="/images/dani-batch/pexels-pavel-danilyuk-7937330.jpg" alt="People reviewing a property's condition together" className="h-64 w-full rounded-2xl object-cover sm:h-80" fetchPriority="high" />
-          <figcaption className="px-2 pt-3 text-xs leading-5 text-[#f4e9e5]">Illustrative service photography; not a representation of specific DANI staff or completed jobs.</figcaption>
+        <figure>
+          <img src="/images/dani-batch/pexels-pavel-danilyuk-7937330.jpg" alt="People reviewing a property's condition together" fetchPriority="high" />
+          <figcaption>Illustrative service photography; not a representation of specific DANI staff or completed jobs.</figcaption>
         </figure>
       </div>
     </section>

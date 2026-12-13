@@ -1,8 +1,10 @@
 import React from "react";
 import { Link } from "react-router-dom";
+import { TopicInquiry } from "../../components/InquiryServiceDirectory.jsx";
+import "../PublicJourney.css";
 
 const conciergeServices = [
-  { title: "Mobile Notary Visit", desc: "Appointment-based mobile notary service. Applicable notarial fees, travel/convenience charges, and any required witnesses or special handling are disclosed before confirmation." },
+  { title: "Mobile Notary Visit", desc: "Inquiries for mobile notary service require confirmation of a qualified, authorized provider. Applicable notarial fees, travel/convenience charges, and any required witnesses or special handling are disclosed before confirmation." },
   { title: "Loan & Real Estate Signing Support", desc: "Signing appointment support for eligible loan and real-estate document packages. Scope, printing, scan-back, travel, and courier requirements are confirmed before acceptance." },
   { title: "Document Courier & Filing Support", desc: "Pickup, delivery, filing, and document-handling support where the requested task is within DANI DECLARES' authorized scope." },
   { title: "Apostille / Authentication Assistance", desc: "Administrative coordination and courier support for document authentication workflows. Government fees and third-party charges are separate pass-through costs where applicable." },
@@ -12,23 +14,24 @@ const conciergeServices = [
 
 export default function ConciergePage() {
   return (
-    <div style={{ fontFamily: 'system-ui, sans-serif', color: '#1B0A0E', backgroundColor: '#FFFFFF', minHeight: '100vh' }}>
-      <section style={{ backgroundColor: '#0F050A', color: '#F8F5F1', padding: '4.5rem 1.5rem', textAlign: 'center' }}>
+    <div style={{ fontFamily: 'var(--dd-font-sans)', color: 'var(--dd-ink)', backgroundColor: 'var(--dd-ivory)', minHeight: '100vh' }}>
+      <section style={{ backgroundColor: 'var(--dd-cream)', color: 'var(--dd-ink)', padding: '2rem 1.25rem', textAlign: 'left' }}>
         <div style={{ maxWidth: '850px', margin: '0 auto' }}>
-          <div style={{ color: '#C8B273', fontWeight: '700', fontSize: '0.85rem', textTransform: 'uppercase', marginBottom: '0.75rem' }}>
+          <div style={{ color: 'var(--dd-burgundy)', fontWeight: '700', fontSize: '0.85rem', textTransform: 'uppercase', marginBottom: '0.75rem' }}>
             Documents • Notary • Courier Support
           </div>
-          <h1 style={{ fontSize: '2.75rem', fontWeight: '800', marginBottom: '1.25rem', color: '#F8F5F1' }}>
+          <h1 style={{ fontSize: 'clamp(2rem,4vw,3rem)', fontWeight: '700', marginBottom: '.75rem', color: 'var(--dd-burgundy-deep)' }}>
             Mobile Document & Execution Support
           </h1>
-          <p style={{ fontSize: '1.2rem', color: '#D1C7BD', lineHeight: '1.6' }}>
+          <p style={{ fontSize: '1rem', color: 'var(--dd-muted)', lineHeight: '1.6' }}>
             Mobile notary, signing, courier, filing, authentication-support, and document-handling services, subject to applicable state authority, service availability, and scope.
           </p>
+          <div className="dd-j-actions"><TopicInquiry title="Mobile document support"/><Link className="dd-j-text" to="/request-service">Describe your request →</Link></div>
         </div>
       </section>
 
-      <section style={{ padding: '4.5rem 1.5rem', maxWidth: '1100px', margin: '0 auto' }}>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '1.75rem', marginBottom: '4rem' }}>
+      <section style={{ padding: '2rem 1.25rem', maxWidth: '1100px', margin: '0 auto' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 280px), 1fr))', gap: '1.75rem', marginBottom: '4rem' }}>
           {conciergeServices.map((s, i) => (
             <div key={i} style={{ backgroundColor: '#F8F5F1', border: '1px solid #E2D9D0', padding: '1.75rem', borderRadius: '8px', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
               <div>
@@ -39,7 +42,7 @@ export default function ConciergePage() {
                 backgroundColor: '#8B1E2E', color: '#FFFFFF', padding: '0.65rem', borderRadius: '4px',
                 fontWeight: '700', textDecoration: 'none', textAlign: 'center', fontSize: '0.9rem'
               }}>
-                Request Service &rarr;
+                Request scope review &rarr;
               </Link>
             </div>
           ))}

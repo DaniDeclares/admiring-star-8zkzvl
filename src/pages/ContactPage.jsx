@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { siteConfig } from '../data/siteConfig';
 import DirectInquiryLinks from '../components/DirectInquiryLinks.jsx';
+import { TopicInquiry } from '../components/InquiryServiceDirectory.jsx';
+import './PublicJourney.css';
 import { Mail, Phone, MapPin, Send, CheckCircle2 } from 'lucide-react';
 
 const CATEGORY_CHANNEL_MAP = {
@@ -65,52 +67,50 @@ export default function ContactPage() {
   };
 
   return (
-    <div className="bg-[#f7f1e6] text-[#351b22] min-h-screen pt-12 pb-20">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="mb-12 grid items-center gap-8 lg:grid-cols-[minmax(0,1.15fr)_minmax(280px,.85fr)]">
+    <div className="dd-j-page">
+      <header className="dd-j-hero has-photo">
+        <div className="dd-j-wrap dd-j-hero-inner">
           <div>
-            <p className="text-xs font-black uppercase tracking-[.19em] text-[var(--dd-burgundy)]">DANI DECLARES LLC · Get in touch</p>
-            <h1 className="mt-4 text-4xl font-black leading-tight text-[#45141d] sm:text-5xl">Tell us what you need handled.</h1>
-            <p className="mt-5 max-w-2xl text-lg leading-8 text-[#6e6264]">Home, property, real estate, business, event or institutional work—share the details so the request can follow the right service and review process.</p>
-            <Link to="/catalog" className="mt-6 inline-flex items-center rounded-xl border border-[#b38a2d] bg-white px-5 py-3 text-sm font-black text-[#6b1f2b] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#6b1f2b]">Browse DANI's service areas →</Link>
+            <p className="dd-j-kicker">DANI DECLARES LLC · Get in touch</p>
+            <h1>Tell us what you need handled.</h1>
+            <p>Home, property, real estate, business, event or institutional work. Contact us directly or use the request form below.</p>
+            <div className="dd-j-actions"><TopicInquiry title="General service"/><a href="#contact-details" className="dd-j-text">Use the online form →</a><Link to="/catalog" className="dd-j-text">Browse service areas →</Link></div>
           </div>
-          <figure className="m-0 overflow-hidden rounded-3xl border border-[#e1d2b5] bg-white p-3 shadow-sm">
-            <img src="/images/dani-batch/pexels-rdne-8293769.jpg" alt="Field professional reviewing the condition of a property" className="h-56 w-full rounded-2xl object-cover sm:h-64" loading="lazy" />
-            <figcaption className="px-2 pt-3 text-xs leading-5 text-[#6e6264]">Illustrative photography. Final scope, schedule and availability depend on review.</figcaption>
-          </figure>
+          <figure><img src="/images/dani-batch/pexels-rdne-8293769.jpg" alt="Field professional reviewing the condition of a property" loading="lazy" /><figcaption>Illustrative photography. Scope and availability depend on review.</figcaption></figure>
         </div>
-
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-12 mb-16">
-          <div className="p-8 rounded-2xl bg-[#5a1422] border border-[#b38a2d]/35">
-            <h3 className="text-2xl font-bold text-white mb-6">Share the details</h3>
+      </header>
+      <div id="contact-details" className="dd-j-wrap py-6 md:py-9 scroll-mt-24">
+        <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,.6fr)] gap-6 mb-8">
+          <div className="order-2 lg:order-1 dd-j-form w-full p-6 sm:p-8 bg-white border border-[var(--dd-border-gold)]">
+            <h2 className="text-2xl font-bold text-[var(--dd-burgundy-deep)] mb-4">Share the details</h2>
             {submitted ? (
-              <div className="p-6 rounded-xl bg-[#d9b65a]/10 border border-amber-500/30 text-[#e4c27b] flex items-center gap-3">
+              <div className="dd-j-status flex items-start gap-3">
                 <CheckCircle2 className="w-6 h-6 flex-shrink-0" />
                 <div>
                   <h4 className="font-bold">Your request was received.</h4>
-                  <p className="text-sm text-[#f4e7e5]">Your information has been submitted for review. Any next step depends on the actual scope and availability.</p>
+                  <p className="text-sm text-[var(--dd-muted)]">Your information has been submitted for review. Any next step depends on the actual scope and availability.</p>
                 </div>
               </div>
             ) : (
               <form onSubmit={handleSubmit} className="space-y-4">
                 {error && <div role="alert" className="p-4 rounded-xl bg-[var(--dd-cream)] border border-[var(--dd-border)] text-[var(--dd-ink)] text-sm">{error}<DirectInquiryLinks /></div>}
                 <div>
-                  <label className="block text-xs font-mono text-[#e5d8d6] uppercase mb-1">Your Name</label>
-                  <input type="text" required value={formData.name} onChange={(e) => setFormData({...formData, name: e.target.value})} className="w-full bg-[#45141d] border border-[#b38a2d]/35 rounded-lg px-4 py-2.5 text-white focus:border-[#e8cb8d] focus:outline-none" />
+                  <label htmlFor="dd-contact-name" className="block text-sm font-bold text-[var(--dd-burgundy-deep)] mb-1">Your Name</label>
+                  <input type="text" required autoComplete="name" id="dd-contact-name" value={formData.name} onChange={(e) => setFormData({...formData, name: e.target.value})} className="w-full bg-white border border-[var(--dd-border-gold)] rounded-lg px-4 py-3 text-[var(--dd-ink)]" />
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-xs font-mono text-[#e5d8d6] uppercase mb-1">Email Address</label>
-                    <input type="email" required value={formData.email} onChange={(e) => setFormData({...formData, email: e.target.value})} className="w-full bg-[#45141d] border border-[#b38a2d]/35 rounded-lg px-4 py-2.5 text-white focus:border-[#e8cb8d] focus:outline-none" />
+                    <label htmlFor="dd-contact-email" className="block text-sm font-bold text-[var(--dd-burgundy-deep)] mb-1">Email Address</label>
+                    <input type="email" required autoComplete="email" id="dd-contact-email" value={formData.email} onChange={(e) => setFormData({...formData, email: e.target.value})} className="w-full bg-white border border-[var(--dd-border-gold)] rounded-lg px-4 py-3 text-[var(--dd-ink)]" />
                   </div>
                   <div>
-                    <label className="block text-xs font-mono text-[#e5d8d6] uppercase mb-1">Phone Number</label>
-                    <input type="tel" required value={formData.phone} onChange={(e) => setFormData({...formData, phone: e.target.value})} className="w-full bg-[#45141d] border border-[#b38a2d]/35 rounded-lg px-4 py-2.5 text-white focus:border-[#e8cb8d] focus:outline-none" />
+                    <label htmlFor="dd-contact-phone" className="block text-sm font-bold text-[var(--dd-burgundy-deep)] mb-1">Phone Number</label>
+                    <input type="tel" required autoComplete="tel" id="dd-contact-phone" value={formData.phone} onChange={(e) => setFormData({...formData, phone: e.target.value})} className="w-full bg-white border border-[var(--dd-border-gold)] rounded-lg px-4 py-3 text-[var(--dd-ink)]" />
                   </div>
                 </div>
                 <div>
-                  <label className="block text-xs font-mono text-[#e5d8d6] uppercase mb-1">Project Category</label>
-                  <select value={formData.category} onChange={(e) => setFormData({...formData, category: e.target.value})} className="w-full bg-[#45141d] border border-[#b38a2d]/35 rounded-lg px-4 py-2.5 text-white focus:border-[#e8cb8d] focus:outline-none">
+                  <label htmlFor="dd-contact-category" className="block text-sm font-bold text-[var(--dd-burgundy-deep)] mb-1">Project Category</label>
+                  <select id="dd-contact-category" value={formData.category} onChange={(e) => setFormData({...formData, category: e.target.value})} className="w-full bg-white border border-[var(--dd-border-gold)] rounded-lg px-4 py-3 text-[var(--dd-ink)]">
                     <option value="business">Business Infrastructure & PMO</option>
                     <option value="property">Property Turnover & Field Resets</option>
                     <option value="notary">Mobile Notary & Legal Couriers</option>
@@ -119,48 +119,48 @@ export default function ContactPage() {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-mono text-[#e5d8d6] uppercase mb-1">Service Address</label>
-                  <input type="text" required placeholder="Street address" value={formData.locationAddress} onChange={(e) => setFormData({...formData, locationAddress: e.target.value})} className="w-full bg-[#45141d] border border-[#b38a2d]/35 rounded-lg px-4 py-2.5 text-white focus:border-[#e8cb8d] focus:outline-none" />
+                  <label htmlFor="dd-contact-locationAddress" className="block text-sm font-bold text-[var(--dd-burgundy-deep)] mb-1">Service Address</label>
+                  <input type="text" required placeholder="Street address" id="dd-contact-locationAddress" value={formData.locationAddress} onChange={(e) => setFormData({...formData, locationAddress: e.target.value})} className="w-full bg-white border border-[var(--dd-border-gold)] rounded-lg px-4 py-3 text-[var(--dd-ink)]" />
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                  <input type="text" required placeholder="City" value={formData.locationCity} onChange={(e) => setFormData({...formData, locationCity: e.target.value})} className="w-full bg-[#45141d] border border-[#b38a2d]/35 rounded-lg px-4 py-2.5 text-white focus:border-[#e8cb8d] focus:outline-none" />
-                  <select required value={formData.locationState} onChange={(e) => setFormData({...formData, locationState: e.target.value})} className="w-full bg-[#45141d] border border-[#b38a2d]/35 rounded-lg px-4 py-2.5 text-white focus:border-[#e8cb8d] focus:outline-none"><option value="GA">GA</option><option value="SC">SC</option></select>
-                  <input type="text" required inputMode="numeric" pattern="[0-9]{5}(-[0-9]{4})?" placeholder="ZIP" value={formData.locationZip} onChange={(e) => setFormData({...formData, locationZip: e.target.value})} className="w-full bg-[#45141d] border border-[#b38a2d]/35 rounded-lg px-4 py-2.5 text-white focus:border-[#e8cb8d] focus:outline-none" />
+                  <input type="text" required placeholder="City" aria-label="City" value={formData.locationCity} onChange={(e) => setFormData({...formData, locationCity: e.target.value})} className="w-full bg-white border border-[var(--dd-border-gold)] rounded-lg px-4 py-3 text-[var(--dd-ink)]" />
+                  <select required aria-label="State" value={formData.locationState} onChange={(e) => setFormData({...formData, locationState: e.target.value})} className="w-full bg-white border border-[var(--dd-border-gold)] rounded-lg px-4 py-3 text-[var(--dd-ink)]"><option value="GA">GA</option><option value="SC">SC</option></select>
+                  <input type="text" required inputMode="numeric" pattern="[0-9]{5}(-[0-9]{4})?" placeholder="ZIP" aria-label="ZIP" value={formData.locationZip} onChange={(e) => setFormData({...formData, locationZip: e.target.value})} className="w-full bg-white border border-[var(--dd-border-gold)] rounded-lg px-4 py-3 text-[var(--dd-ink)]" />
                 </div>
                 <div>
-                  <label className="block text-xs font-mono text-[#e5d8d6] uppercase mb-1">Project Details / Scope</label>
-                  <textarea rows="4" required value={formData.message} onChange={(e) => setFormData({...formData, message: e.target.value})} placeholder="Describe timeline, location, and specific deliverables..." className="w-full bg-[#45141d] border border-[#b38a2d]/35 rounded-lg px-4 py-2.5 text-white focus:border-[#e8cb8d] focus:outline-none"></textarea>
+                  <label htmlFor="dd-contact-message" className="block text-sm font-bold text-[var(--dd-burgundy-deep)] mb-1">Project Details / Scope</label>
+                  <textarea rows="4" required id="dd-contact-message" value={formData.message} onChange={(e) => setFormData({...formData, message: e.target.value})} placeholder="Describe timeline, location, and specific deliverables..." className="w-full bg-white border border-[var(--dd-border-gold)] rounded-lg px-4 py-3 text-[var(--dd-ink)]"></textarea>
                 </div>
-                <button type="submit" disabled={loading} className="w-full py-3.5 rounded-xl bg-[#d9b65a] hover:bg-[#e8cb8d] disabled:opacity-60 text-[#45141d] font-bold text-sm transition-all flex items-center justify-center gap-2">
+                <button type="submit" disabled={loading} className="dd-j-button w-full disabled:opacity-60">
                   {loading ? 'Submitting…' : 'Send your request'} <Send className="w-4 h-4" />
                 </button>
               </form>
             )}
           </div>
 
-          <div className="space-y-6">
-            <div className="p-8 rounded-2xl bg-[#5a1422] border border-[#b38a2d]/35">
-              <h3 className="text-xl font-bold text-white mb-6">Contact & service area</h3>
-              <div className="space-y-4 text-sm text-[#f4e7e5]">
+          <div className="order-1 lg:order-2 space-y-5">
+            <div className="dd-j-contact-card">
+              <h2 className="mb-4">Contact & service area</h2>
+              <div className="space-y-4 text-sm text-[var(--dd-ink)]">
                 <div className="flex items-start gap-3">
-                  <MapPin className="w-5 h-5 text-[#e4c27b] flex-shrink-0 mt-0.5" />
+                  <MapPin className="w-5 h-5 text-[var(--dd-burgundy)] flex-shrink-0 mt-0.5" />
                   <div>
-                    <strong className="text-white">Service region:</strong>
+                    <strong className="text-[var(--dd-burgundy-deep)]">Service region:</strong>
                     <p>Metro Atlanta, Georgia & Regional South Carolina</p>
                   </div>
                 </div>
                 <div className="flex items-start gap-3">
-                  <Phone className="w-5 h-5 text-[#e4c27b] flex-shrink-0 mt-0.5" />
+                  <Phone className="w-5 h-5 text-[var(--dd-burgundy)] flex-shrink-0 mt-0.5" />
                   <div>
-                    <strong className="text-white">Phone:</strong>
-                    <p><a className="text-white underline" href={"tel:" + siteConfig.phoneNumbers.public.tel}>{siteConfig.phoneNumbers.public.display}</a></p>
+                    <strong className="text-[var(--dd-burgundy-deep)]">Phone:</strong>
+                    <p><a className="underline font-semibold" href={"tel:" + siteConfig.phoneNumbers.public.tel}>{siteConfig.phoneNumbers.public.display}</a></p>
                   </div>
                 </div>
                 <div className="flex items-start gap-3">
-                  <Mail className="w-5 h-5 text-[#e4c27b] flex-shrink-0 mt-0.5" />
+                  <Mail className="w-5 h-5 text-[var(--dd-burgundy)] flex-shrink-0 mt-0.5" />
                   <div>
-                    <strong className="text-white">Email:</strong>
-                    <p><a className="text-white underline" href={"mailto:" + siteConfig.emails.vendor}>{siteConfig.emails.vendor}</a><br/><a className="text-white underline" href={"mailto:" + siteConfig.emails.admin}>{siteConfig.emails.admin}</a></p>
+                    <strong className="text-[var(--dd-burgundy-deep)]">Email:</strong>
+                    <p><a className="underline font-semibold" href={"mailto:" + siteConfig.emails.vendor}>{siteConfig.emails.vendor}</a><br/><a className="underline font-semibold" href={"mailto:" + siteConfig.emails.admin}>{siteConfig.emails.admin}</a></p>
                   </div>
                 </div>
               </div>

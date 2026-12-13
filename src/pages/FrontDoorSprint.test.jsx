@@ -84,11 +84,11 @@ test('shop displays only published Shopify products with photos and correct stor
  expect(host.textContent).toContain('Request a custom quote');
 });
 
-test('shop catalog fetch error offers direct Shopify fallback',async()=>{
+test('shop catalog fetch error offers direct inquiry and retry without sending shoppers to an unavailable store',async()=>{
  fetch.mockRejectedValueOnce(new Error('network error'));
  await render(<BrowserRouter><ShopPage/></BrowserRouter>);
  expect(host.querySelector('[role="alert"]').textContent).toContain('could not be loaded');
- expect(host.querySelector('[role="alert"] a').href).toBe('https://danideclares.myshopify.com/');
+ expect([...host.querySelectorAll('[role="alert"] a')].some(a=>a.href.startsWith('mailto:'))).toBe(true);
 });
 
 test('sold-out Shopify items retain their detail link but do not claim direct purchase',async()=>{
