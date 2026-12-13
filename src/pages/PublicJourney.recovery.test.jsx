@@ -5,6 +5,7 @@ import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import CommercialCatalogPage from './CommercialCatalogPage.jsx';
 import ServiceCategoryPage from './ServiceCategoryPage.jsx';
 import ShopPage from './ShopPage.jsx';
+import {HelmetProvider} from 'react-helmet-async';
 import RequestServicePage from './RequestServicePage.jsx';
 import { inquiryBuckets } from '../components/InquiryServiceDirectory.jsx';
 import { AUDIENCE_BUCKETS } from '../data/serviceCatalogFamilies.js';
@@ -66,16 +67,22 @@ test('known category remains identifiable in outage with no invented price or se
   expect(host.querySelector('a[href*="?service="]')).toBeNull();
   expect(host.querySelector('a[href^="mailto:admin@danideclares.com"]')).not.toBeNull();
 });
-test('failed shop feed does not direct shoppers to the unavailable store or offer unverified checkout; retry uses published feed', async () => {
-  fetch.mockImplementationOnce(() => response({},false))
-    .mockImplementationOnce(() => response({products:[{id:1,title:'Fixture product',handle:'fixture',published_at:'2026-01-01',variants:[{available:true,price:'12.00'}]}]}));
-  await render(<ShopPage/>);
-  expect(host.querySelector('[role=alert]').textContent).toContain('cannot verify product prices');
-  expect(host.querySelector('a[href^="https://danideclares.myshopify.com"]')).toBeNull();
-  expect(host.querySelector('a[href^="mailto:admin@danideclares.com"]')).not.toBeNull();
-  await act(async () => [...host.querySelectorAll('button')].find(b=>b.textContent==='Retry product catalog').click());
-  expect(host.querySelector('[role=alert]')).toBeNull();
-  expect(host.querySelector('a[href="https://danideclares.myshopify.com/products/fixture"]')).not.toBeNull();
+test('native merchandise works independently of the unavailable live catalog',async()=>{
+ fetch.mockImplementation(()=>response({success:false},false));
+ await render(<HelmetProvider><ShopPage/></HelmetProvider>, '/shop');
+ expect(host.querySelector('h1').textContent).toBe('Make it yours.');
+ expect(host.querySelectorAll('article')).toHaveLength(6);
+ expect(host.querySelector('[role=alert]')).toBeNull();
+ expect(host.querySelector('a[href*="myshopify.com"]')).toBeNull();
+ expect(fetch).not.toHaveBeenCalled();
+});
+test('merchandise quote request pre-fills only a recognized inquiry item and quantity',async()=>{
+ window.history.replaceState({}, '', '/request-service?merch=custom-tee&quantity=12');
+ fetch.mockImplementation(()=>response({success:false},false));
+ await render(<RequestServicePage/>, '/request-service?merch=custom-tee&quantity=12');
+ expect(host.querySelector('textarea[name=details]').value).toContain('Merchandise inquiry: Custom T-shirt');
+ expect(host.querySelector('textarea[name=details]').value).toContain('Quantity: 12');
+ expect(host.querySelector('button[type=submit]').disabled).toBe(false);
 });
 test('unverified linked request cannot submit a stale selection and offers direct inquiry or explicit general request', async () => {
   window.history.replaceState({}, '', '/request-service?service=unverified');

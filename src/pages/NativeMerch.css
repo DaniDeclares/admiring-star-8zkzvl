@@ -1,0 +1,32 @@
+.dd-merch-hero{background:var(--dd-cream);border-bottom:1px solid var(--dd-border-gold)}
+.dd-merch-hero-grid{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr);gap:2rem;align-items:center;padding-block:clamp(1.75rem,4vw,3.2rem)}
+.dd-merch-hero h1,.dd-merch-detail h1{font:700 clamp(2.4rem,5vw,4rem)/1.08 var(--dd-font-serif);color:var(--dd-burgundy-deep);margin:0 0 .75rem}
+.dd-merch-hero p:not(.dd-j-kicker){max-width:38rem;color:var(--dd-muted);line-height:1.65;font-size:1.04rem}
+.dd-merch-mosaic{display:grid;grid-template-columns:1.15fr .85fr;grid-template-rows:repeat(2,110px);gap:8px;min-width:0}
+.dd-merch-mosaic .dd-merch-photo:first-child{grid-row:span 2}
+.dd-merch-photo{background:white;display:grid;place-items:center;border:1px solid var(--dd-border);border-radius:10px;overflow:hidden;min-width:0;aspect-ratio:1;color:var(--dd-burgundy)}
+.dd-merch-photo img{width:100%;height:100%;object-fit:contain}
+.dd-merch-mosaic .dd-merch-photo{aspect-ratio:auto;min-height:0}
+.dd-merch-heading{font:700 clamp(1.65rem,3vw,2.35rem)/1.2 var(--dd-font-serif);color:var(--dd-burgundy-deep);margin:0 0 1rem}
+.dd-merch-collections{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.dd-merch-collection{display:flex;align-items:center;gap:12px;border:1px solid var(--dd-border-gold);border-radius:10px;background:var(--dd-cream);padding:1rem;color:var(--dd-burgundy);text-decoration:none}
+.dd-merch-collection svg{flex:none}.dd-merch-collection>span{flex:1;min-width:0}.dd-merch-collection strong{display:block;font-size:.96rem}.dd-merch-collection span span{display:block;color:var(--dd-muted);font-size:.82rem;line-height:1.45;margin-top:4px}
+.dd-merch-collection:hover,.dd-merch-card:hover{border-color:var(--dd-burgundy)}
+.dd-merch-controls{display:flex;gap:.8rem;align-items:center;flex-wrap:wrap;margin:1rem 0 1.3rem}
+.dd-merch-controls input,.dd-merch-detail input{min-height:44px;border:1px solid var(--dd-border-gold);border-radius:7px;padding:.65rem .8rem;background:white;color:var(--dd-ink);font-size:16px;max-width:100%}
+.dd-merch-filters{display:flex;gap:.4rem;flex-wrap:wrap}.dd-merch-filters button{min-height:40px;border:1px solid var(--dd-border-gold);border-radius:6px;background:var(--dd-cream);color:var(--dd-burgundy);padding:.55rem .75rem;font-size:.85rem;font-weight:700}
+.dd-merch-filters button[aria-pressed=true]{background:var(--dd-burgundy);color:white;border-color:var(--dd-burgundy)}
+.dd-merch-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1rem}
+.dd-merch-card{display:flex;flex-direction:column;border:1px solid var(--dd-border-gold);border-radius:12px;background:var(--dd-cream);overflow:hidden;min-width:0}
+.dd-merch-card .dd-merch-photo{border:0;border-radius:0}
+.dd-merch-card>div{flex:1;display:flex;flex-direction:column;padding:1rem;min-width:0}
+.dd-merch-card h3{font-size:1.04rem;font-weight:800;line-height:1.35;margin:0;color:var(--dd-burgundy-deep)}
+.dd-merch-card h3 a{color:inherit;text-decoration:none}
+.dd-merch-card .dd-j-button{margin-top:auto;align-self:flex-start}
+.dd-merch-caption{font-size:.8rem;color:var(--dd-muted);margin:.65rem 0;line-height:1.5}
+.dd-merch-detail{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(1.25rem,4vw,3rem);align-items:start;margin-top:1rem}
+.dd-merch-detail label{display:block;font-weight:700;margin:.9rem 0 .35rem}.dd-merch-detail input{width:120px}.dd-merch-price{font-size:1.2rem;color:var(--dd-burgundy);font-weight:800}
+@media(max-width:850px){.dd-merch-collections{grid-template-columns:repeat(2,minmax(0,1fr))}.dd-merch-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.dd-merch-hero-grid,.dd-merch-detail{grid-template-columns:1fr;gap:1.1rem}.dd-merch-mosaic{grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:100px}.dd-merch-mosaic .dd-merch-photo:first-child{grid-row:auto}.dd-merch-collections{grid-template-columns:1fr}.dd-merch-collection{padding:.8rem}.dd-merch-card>div{padding:.75rem}.dd-merch-card .dd-j-button{font-size:.8rem;padding:.55rem .65rem}.dd-merch-card .dd-j-button svg{display:none}.dd-merch-card h3{font-size:.9rem}.dd-merch-card .dd-j-kicker{font-size:.62rem}.dd-merch-controls input{width:100%}.dd-merch-grid{gap:.65rem}}
+
+.dd-merch-photo{position:relative}.dd-merch-photo img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}

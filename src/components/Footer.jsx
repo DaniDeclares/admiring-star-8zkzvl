@@ -5,6 +5,7 @@ import './Footer.css';
 const columns=[
   {title:'Services',links:[['Browse All Services','/catalog'],['What DANI Handles','/solutions'],['Resident Services','/resident-concierge'],['Property Operations','/services/property'],['Business Services','/services/business-solutions'],['Events & Experiences','/services/events']]},
   {title:'Who We Serve',links:[['Residents','/resident-concierge'],['Property Managers','/services/property'],['Real Estate Professionals','/real-estate'],['Businesses','/services/business-solutions'],['Government & Institutions','/industries/government']]},
+  {title:'Shop & Merch',links:[['Browse merchandise','/shop'],['Custom apparel','/shop/apparel'],['Drinkware & gifts','/shop/drinkware'],['Print & branding','/services/print-studio'],['Digital resources','/shop/digital']]},
   {title:'Company',links:[['About','/about'],['Contact','/contact'],['More Gets Handled Campaign','/campaign/handled'],['Request Service','/request-service'],['Join the Provider Network','/providers'],['Community & Opportunities','/connect'],['Privacy','/privacy'],['Terms','/terms']]}
 ];
 

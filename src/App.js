@@ -177,6 +177,8 @@ export default function App() {
         <Route path="/festival" element={<Navigate to="/request-service" replace />} />
         <Route path="/book" element={<BookRedirect />} />
         <Route path="/shop" element={<ShopPage />} />
+        <Route path="/shop/:slug" element={<ShopPage />} />
+        <Route path="/merch" element={<Navigate to="/shop" replace />} />
         <Route path="/travel-quote" element={<Navigate to="/request-service" replace />} />
         <Route path="/real-estate" element={<RealEstatePage />} />
         <Route path="/industries/real-estate" element={<RealEstatePage />} />

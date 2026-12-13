@@ -31,7 +31,7 @@ test.each([
 test('custom print requests do not promise 50% deposits or send customer to generic checkout as a quote', () => {
   const html = render(<PrintStudioPage />);
   expect(html).toContain('Request custom print or merchandise');
-  expect(html).toContain('Shop published products');
+  expect(html).toContain('Browse merchandise');
   expect(html).toContain('payment terms are confirmed for the specific request');
   expect(html).not.toContain('50% deposit');
 });

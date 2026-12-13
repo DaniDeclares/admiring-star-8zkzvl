@@ -9,6 +9,7 @@ import GovernedServicePicker from '../components/GovernedServicePicker.jsx';
 import DirectInquiryLinks from '../components/DirectInquiryLinks.jsx';
 import { TopicInquiry } from '../components/InquiryServiceDirectory.jsx';
 import './PublicJourney.css';
+import {findMerchItem,merchRequestDetails} from '../data/nativeMerchCatalog.js';
 import {channelTypeForLinkedService} from '../lib/operations/requestServiceCatalog2026.js';
 import {easternRequestedStartAt} from '../lib/operations/easternRequestedStartAt2026.js';
 const CHANNEL_OPTIONS=[{value:OPERATIONS_CHANNELS.B2C,label:'Resident / Household'},{value:OPERATIONS_CHANNELS.B2B_APT,label:'Property Management / Apartment Community'},{value:OPERATIONS_CHANNELS.B2B_RE,label:'Real Estate Professional / Brokerage'},{value:OPERATIONS_CHANNELS.B2B,label:'Business / Commercial'},{value:OPERATIONS_CHANNELS.B2G,label:'Government / Institution'}];
@@ -21,7 +22,7 @@ export default function RequestServicePage(){
  const params=useMemo(()=>typeof window==='undefined'?new URLSearchParams():new URLSearchParams(window.location.search),[]),initialServiceId=params.get('service')||'',initialChannelType=params.get('channelType')||'',initialFrontDoor=params.get('frontDoor')||'',referralCode=(params.get('ref')||params.get('referral')||'').trim(); const marketingAttribution=useMemo(()=>({utm_source:params.get('utm_source')||undefined,utm_medium:params.get('utm_medium')||undefined,utm_campaign:params.get('utm_campaign')||undefined,utm_content:params.get('utm_content')||undefined,campaign_audience:params.get('audience')||undefined,referral_code:referralCode||undefined}),[params,referralCode]);
  const validInitialChannel=CHANNEL_OPTIONS.some(o=>o.value===initialChannelType)?initialChannelType:OPERATIONS_CHANNELS.B2C;
  const [services,setServices]=useState([]),[frontDoors,setFrontDoors]=useState([]),[selected,setSelected]=useState(null),[loadingCatalog,setLoadingCatalog]=useState(true),[submitted,setSubmitted]=useState(false),[loading,setLoading]=useState(false),[error,setError]=useState(''),[requestId,setRequestId]=useState(''),[booking,setBooking]=useState(null),[paymentPending,setPaymentPending]=useState(false);
- const [form,setForm]=useState({name:'',email:'',phone:'',channelType:validInitialChannel,organizationName:'',locationAddress:'',locationCity:'',locationState:'GA',locationZip:'',requestedDate:'',requestedTime:'',budgetRange:'',details:'',serviceId:initialServiceId,frontDoorCode:initialFrontDoor});
+ const [form,setForm]=useState({name:'',email:'',phone:'',channelType:validInitialChannel,organizationName:'',locationAddress:'',locationCity:'',locationState:'GA',locationZip:'',requestedDate:'',requestedTime:'',budgetRange:'',details:merchRequestDetails(params),serviceId:initialServiceId,frontDoorCode:initialFrontDoor});
  const [catalogError,setCatalogError]=useState('');
  const [accessToken,setAccessToken]=useState(null);
  const [verifiedCommunity,setVerifiedCommunity]=useState(null);
@@ -52,7 +53,7 @@ export default function RequestServicePage(){
       <p className="dd-j-kicker">DANI DECLARES · REQUEST SERVICE</p>
       <h1>Tell us what you need handled.</h1>
       <p>Start with the outcome. We will review the right services, scope, timing and pricing before confirming work.</p>
-      <div className="dd-j-actions"><TopicInquiry title="General service" vendor={form.channelType!==OPERATIONS_CHANNELS.B2C}/><a href="#request-details" className="dd-j-text">Use the online form <ArrowRight size={17} aria-hidden="true"/></a></div>
+      <div className="dd-j-actions"><TopicInquiry title={findMerchItem(params.get('merch'))?.title||'General service'} vendor={form.channelType!==OPERATIONS_CHANNELS.B2C}/><a href="#request-details" className="dd-j-text">Use the online form <ArrowRight size={17} aria-hidden="true"/></a></div>
       <p className="text-sm">For initial email inquiries, a short description is enough. Do not send confidential documents or payment details.</p>
     </div></div>
   </section>
