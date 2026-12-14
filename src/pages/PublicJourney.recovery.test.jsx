@@ -7,6 +7,7 @@ import ServiceCategoryPage from './ServiceCategoryPage.jsx';
 import ShopPage from './ShopPage.jsx';
 import {HelmetProvider} from 'react-helmet-async';
 import RequestServicePage from './RequestServicePage.jsx';
+import { captureServiceLifecycle } from '../lib/posthogAnalytics.js';
 import { inquiryBuckets } from '../components/InquiryServiceDirectory.jsx';
 import { AUDIENCE_BUCKETS } from '../data/serviceCatalogFamilies.js';
 
@@ -25,6 +26,7 @@ beforeEach(() => {
   root = createRoot(host);
   originalFetch = global.fetch;
   global.fetch = jest.fn();
+  captureServiceLifecycle.mockClear();
 });
 afterEach(async () => {
   await act(async () => root.unmount());
@@ -94,4 +96,41 @@ test('unverified linked request cannot submit a stale selection and offers direc
   await act(async()=>host.querySelector('form').dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
   expect(fetch.mock.calls.every(([,opts])=>!opts?.method||opts.method==='GET')).toBe(true);
   expect(host.querySelector('a[href^="mailto:admin@danideclares.com"]')).not.toBeNull();
+});
+
+// Only a successful persisted request with a real reference is a creation event.
+// A failed POST or success-shaped response without a saved ID must not be counted.
+test('failed intake emits failure, never a created-request analytics event', async () => {
+  fetch.mockImplementation((url, options) => options?.method === 'POST'
+    ? response({ success: false, error: 'TEST_ONLY_INTAKE_FAILURE' }, false)
+    : response({ success: false }, false));
+  await render(<RequestServicePage/>, '/request-service');
+  await act(async () => host.querySelector('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+  expect(host.textContent).toContain('TEST_ONLY_INTAKE_FAILURE');
+  expect(captureServiceLifecycle.mock.calls.filter(([event]) => event === 'service_request_created')).toHaveLength(0);
+  expect(captureServiceLifecycle).toHaveBeenCalledWith('service_request_failed', expect.objectContaining({ route: '/request-service' }));
+});
+
+test('success-shaped intake without canonical request ID is not counted as delivered', async () => {
+  fetch.mockImplementation((url, options) => options?.method === 'POST'
+    ? response({ success: true, requestId: '' })
+    : response({ success: false }, false));
+  await render(<RequestServicePage/>, '/request-service');
+  await act(async () => host.querySelector('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+  expect(host.textContent).toContain('We could not verify a saved request reference');
+  expect(host.textContent).not.toContain('Request received.');
+  expect(captureServiceLifecycle.mock.calls.filter(([event]) => event === 'service_request_created')).toHaveLength(0);
+});
+
+test('verified intake emits exactly one request-created event with the real request ID', async () => {
+  fetch.mockImplementation((url, options) => options?.method === 'POST'
+    ? response({ success: true, requestId: 'TEST_ONLY_CANONICAL_ID', paymentPending: false })
+    : response({ success: false }, false));
+  await render(<RequestServicePage/>, '/request-service');
+  await act(async () => host.querySelector('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+  expect(host.textContent).toContain('Request received.');
+  expect(host.textContent).toContain('TEST_ONLY_CANONICAL_ID');
+  const created = captureServiceLifecycle.mock.calls.filter(([event]) => event === 'service_request_created');
+  expect(created).toHaveLength(1);
+  expect(created[0][1]).toEqual(expect.objectContaining({ request_id: 'TEST_ONLY_CANONICAL_ID', route: '/request-service' }));
 });
