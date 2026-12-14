@@ -5,6 +5,8 @@ import {BrowserRouter, Link, Routes, Route} from 'react-router-dom';
 import PortalAccessRoute from './PortalAccessRoute.jsx';
 import CommercialCatalogPage from './CommercialCatalogPage.jsx';
 import ShopPage from './ShopPage.jsx';
+import {HelmetProvider} from 'react-helmet-async';
+import {MERCH_EXAMPLES} from '../data/nativeMerchCatalog.js';
 import RequestServicePage from './RequestServicePage.jsx';
 
 jest.mock('../lib/supabaseClient.js',()=>({supabase:{auth:{getSession:async()=>({data:{session:null}})},from:()=>{const q={};for(const name of ['select','neq','order','lt','in','eq','or'])q[name]=()=>q;q.then=resolve=>Promise.resolve({data:[],error:null}).then(resolve);return q;}}}));
@@ -69,34 +71,29 @@ test.each([undefined,'From $40 per approved scope'])('service request uses appro
  expect(fetch.mock.calls.every(([,options])=>!options?.method||options.method==='GET')).toBe(true);
 });
 
-test('shop displays only published Shopify products with photos and correct store destinations',async()=>{
- fetch.mockResolvedValueOnce({ok:true,json:async()=>({products:[
- {id:11,title:'Live Mug',handle:'live-mug',published_at:'2026-10-21',product_type:'Mugs',image:{src:'https://cdn.shopify.com/live.jpg'},variants:[{price:'17.99',available:true}]},
- {id:12,title:'Draft Mug',handle:'draft-mug',published_at:null,variants:[{price:'1',available:true}]}
- ]})});
- await render(<BrowserRouter><ShopPage/></BrowserRouter>);
- expect(fetch).toHaveBeenCalledWith('https://danideclares.myshopify.com/products.json?limit=250',expect.any(Object));
- expect(host.textContent).toContain('Live Mug');
- expect(host.textContent).toContain('$17.99');
- expect(host.textContent).not.toContain('Draft Mug');
- expect(host.querySelector('img').src).toBe('https://cdn.shopify.com/live.jpg');
- expect([...host.querySelectorAll('a')].some(a=>a.href==='https://danideclares.myshopify.com/products/live-mug')).toBe(true);
+test('native merchandise lists verified local design examples with only internal product links',async()=>{
+ await render(<HelmetProvider><BrowserRouter><ShopPage/></BrowserRouter></HelmetProvider>);
+ expect(fetch).not.toHaveBeenCalled();
+ expect(host.querySelectorAll('article')).toHaveLength(MERCH_EXAMPLES.length);
  expect(host.textContent).toContain('Request a custom quote');
+ expect(host.textContent).toContain('not a live inventory');
+ expect([...host.querySelectorAll('article img')].every(i=>i.getAttribute('src').startsWith('/images/products/'))).toBe(true);
+ expect([...host.querySelectorAll('article a')].every(a=>a.getAttribute('href').startsWith('/shop/'))).toBe(true);
+ expect(host.querySelector('a[href*="myshopify.com"]')).toBeNull();
 });
-
-test('shop catalog fetch error offers direct inquiry and retry without sending shoppers to an unavailable store',async()=>{
- fetch.mockRejectedValueOnce(new Error('network error'));
- await render(<BrowserRouter><ShopPage/></BrowserRouter>);
- expect(host.querySelector('[role="alert"]').textContent).toContain('could not be loaded');
- expect([...host.querySelectorAll('[role="alert"] a')].some(a=>a.href.startsWith('mailto:'))).toBe(true);
+test('native collection filtering works without a remote product feed',async()=>{
+ await render(<HelmetProvider><BrowserRouter><ShopPage/></BrowserRouter></HelmetProvider>);
+ await click([...host.querySelectorAll('button')].find(b=>b.textContent==='Drinkware'));
+ expect(host.querySelectorAll('article')).toHaveLength(1);
+ expect(host.querySelector('article h3').textContent).toBe('Lettered Glass Mug');
+ expect(fetch).not.toHaveBeenCalled();
 });
-
-test('sold-out Shopify items retain their detail link but do not claim direct purchase',async()=>{
- fetch.mockResolvedValueOnce({ok:true,json:async()=>({products:[{
-  id:13,title:'Sold Out Tote',handle:'sold-out-tote',published_at:'2026-10-21',product_type:'Bags',images:[{src:'https://cdn.shopify.com/tote.jpg'}],variants:[{price:'25.00',available:false}]
- }]})});
- await render(<BrowserRouter><ShopPage/></BrowserRouter>);
- expect(host.textContent).toContain('Sold Out Tote');
- expect(host.textContent).toContain('View product in store');
- expect(host.textContent).not.toContain('View options & buy');
+test('native item detail offers an internal quote and direct email but no payment or redirect',async()=>{
+ window.history.replaceState({},'', '/shop/real-mvp-towel');
+ await render(<HelmetProvider><BrowserRouter><Routes><Route path="/shop/:slug" element={<ShopPage/>}/></Routes></BrowserRouter></HelmetProvider>);
+ expect(host.querySelector('h1').textContent).toBe('The Real MVP Towel');
+ expect(host.querySelector('a[href="/request-service?merch=real-mvp-towel&quantity=1"]')).not.toBeNull();
+ expect(host.querySelector('a[href^="mailto:admin@danideclares.com"]')).not.toBeNull();
+ expect(host.textContent).not.toMatch(/Buy Now|View options & buy|\$\d/);
+ expect(fetch).not.toHaveBeenCalled();
 });
