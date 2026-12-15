@@ -101,3 +101,17 @@ describe('Holiday 2026 community intake privacy and routing',()=>{
   expect(res.statusCode).toBe(413);
  });
 });
+
+test('nationwide remote contributor reaches the private community record and management queue',async()=>{
+  const {res,writes}=await run(valid({role:'VOLUNTEER',city:'Boston',region:'MA',participationMode:'REMOTE'}));
+  expect(res.statusCode).toBe(200);
+  expect(writes.map(w=>w.table)).toEqual(['dd_holiday_community_interests','dd_owner_attention_queue']);
+  expect(writes[0].row.city).toBe('Boston, MA');
+  expect(writes[0].row.note).toContain('Participation: Remotely / from anywhere.');
+  expect(writes[1].row.reason).toContain('Boston, MA');
+});
+test('invalid region is rejected before any writes',async()=>{
+  const {res,writes}=await run(valid({region:'XX'}));
+  expect(res.statusCode).toBe(400);
+  expect(writes).toEqual([]);
+});
