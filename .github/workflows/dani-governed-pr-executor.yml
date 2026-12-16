@@ -30,9 +30,26 @@ jobs:
           if [ -z "$SB_URL" ] || [ -z "$SB_KEY" ]; then
             echo "ready=false" >> "$GITHUB_OUTPUT"
             echo "::error::Add PRODUCTION_SUPABASE_URL and PRODUCTION_SUPABASE_SERVICE_ROLE_KEY as GitHub Actions repository secrets."
-          else
-            echo "ready=true" >> "$GITHUB_OUTPUT"
+            exit 1
           fi
+          # Read-only probe of the same control-plane relation used by the executor.
+          # Never claim, reconcile, or mutate anything if the dependency is unavailable.
+          if ! status=$(curl --silent --show-error --connect-timeout 10 --max-time 20 \
+            --output /dev/null --write-out '%{http_code}' \
+            -H "apikey: $SB_KEY" -H "Authorization: Bearer $SB_KEY" \
+            "$SB_URL/rest/v1/dd_autobuild_candidates?select=id&limit=0"); then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "### BLOCKED_DEPENDENCY: Production control plane unreachable; no execution attempted." >> "$GITHUB_STEP_SUMMARY"
+            echo "::error title=BLOCKED_DEPENDENCY::Production control plane unreachable"
+            exit 1
+          fi
+          if [ "$status" != "200" ]; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "### BLOCKED_DEPENDENCY: Production control plane HTTP $status; no execution attempted." >> "$GITHUB_STEP_SUMMARY"
+            echo "::error title=BLOCKED_DEPENDENCY::Production control plane HTTP $status"
+            exit 1
+          fi
+          echo "ready=true" >> "$GITHUB_OUTPUT"
 
       - uses: actions/checkout@v4
         if: steps.guard.outputs.ready == 'true'
