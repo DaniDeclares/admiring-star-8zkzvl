@@ -1,7 +1,7 @@
 // Explicit per-record recovery for configuration blocks and credential rejections.
 // Run only after correcting and validating the worker configuration.
 import { createRequire } from 'node:module';
-import { resumeConfigurationBlocked } from '../lib/notificationOutbox.mjs';
+import { resumeConfigurationBlocked } from '../lib/notificationOutbox.cjs';
 import { renderTransactionalEmail } from '../api-handlers/daniTransactionalEmailTemplates.js';
 const require = createRequire(import.meta.url);
 const { PrismaClient } = require('@prisma/client');

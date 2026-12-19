@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { quoteIdentity,findQuoteReplay } from '../lib/quoteSubmissionIdentity.mjs';
-import { resolveDeliveryGate,processNotificationOutbox } from '../lib/notificationOutbox.mjs';
+import { quoteIdentity,findQuoteReplay } from '../lib/quoteSubmissionIdentity.cjs';
+import { resolveDeliveryGate,processNotificationOutbox } from '../lib/notificationOutbox.cjs';
 const id='12345678-1234-4234-8234-123456789abc';
 test('canonical submission hash stable and detects changed scope',()=>{assert.deepEqual(quoteIdentity({b:2,a:1},id),quoteIdentity({a:1,b:2},id));assert.notEqual(quoteIdentity({a:1},id).payloadHash,quoteIdentity({a:2},id).payloadHash);assert.throws(()=>quoteIdentity({},'not-id'));});
 test('replay takes transaction lock before lookup and returns same ID',async()=>{const q=quoteIdentity({a:1},id);let calls=[];const tx={$queryRaw:async(s,...params)=>{calls.push(s.join('?'));return calls.length===1?[]:[{id,status:'new',payload_hash:q.payloadHash}];}};assert.deepEqual(await findQuoteReplay(tx,q),{id,status:'new'});assert.match(calls[0],/pg_advisory_xact_lock/);assert.match(calls[1],/service_requests/);});
@@ -36,4 +36,11 @@ test('actual intake handler: quote persistence, retry, conflict, transaction rol
   const booking=await submit({...body,requestedStartAt:'2027-01-01T12:00:00Z'});assert.equal(booking.statusCode,400);assert.equal(state.requests.length,1);
   failQueue=true;const failed=await submit(body,'22345678-1234-4234-8234-123456789abc');assert.equal(failed.statusCode,500);assert.equal(state.leads.length,1);assert.equal(state.requests.length,1);assert.equal(state.events.length,2);
  }finally{delete globalThis.__daniRevenueHarness;if(envBefore===undefined)delete process.env.NOTIFICATION_EMAIL;else process.env.NOTIFICATION_EMAIL=envBefore;}
+});
+
+// Vercel loads transpiled CommonJS handlers; smoke-test without require(ESM).
+import { execFileSync } from 'node:child_process';
+test('deployed CommonJS runtime can require both gated libraries',()=>{
+ const requireSmoke = "const q=require('./lib/quoteSubmissionIdentity.cjs'); const n=require('./lib/notificationOutbox.cjs'); if(typeof q.quoteIdentity!=='function'||typeof q.findQuoteReplay!=='function'||typeof n.processNotificationOutbox!=='function'||n.resolveDeliveryGate({}).allowed!==false) process.exit(1);";
+ execFileSync(process.execPath,['--no-experimental-require-module','-e',requireSmoke],{cwd:new URL('../',import.meta.url)});
 });

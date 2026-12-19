@@ -2,7 +2,7 @@ import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { processNotificationOutbox, resumeConfigurationBlocked, emailFingerprint } from '../lib/notificationOutbox.mjs';
+import { processNotificationOutbox, resumeConfigurationBlocked, emailFingerprint } from '../lib/notificationOutbox.cjs';
 
 // Never use DATABASE_URL as a fallback. This suite owns ONLY a disposable loopback database.
 const rawUrl = process.env.OUTBOX_TEST_DATABASE_URL;
