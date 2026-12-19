@@ -225,3 +225,57 @@ test('frozen email fingerprint survives jsonb key ordering and detects changes',
   assert.equal(emailFingerprint({subject:'s',to:'a',html:'h'}),emailFingerprint({html:'h',to:'a',subject:'s'}));
   assert.notEqual(emailFingerprint({html:'h'}),emailFingerprint({html:'changed'}));
 });
+
+
+test('owner-only bound test sends just one fresh exact recipient and never retries 429',async()=>{
+  await reset();
+  const target = await insert();
+  const historical = await insert();
+  const operator = await insert();
+  const requestId = crypto.randomUUID();
+  const cutoff = new Date('2026-12-19T20:30:00Z');
+  const recipient = 'owner@example.invalid';
+  const payload = JSON.stringify({to:recipient,template:'customer-request-received',html:'<p>Synthetic</p>'});
+  // Synthetic isolated fixtures only; retain full bytes of all protected rows.
+  await db.$executeRaw`update public.dd_event_outbox set aggregate_id=${requestId}::uuid,
+    aggregate_type='SERVICE_REQUEST',event_type='CUSTOMER_REQUEST_RECEIVED',payload=${payload}::jsonb,
+    created_at='2026-12-19T22:26:13Z'::timestamptz where id=${target}::uuid`;
+  await db.$executeRaw`update public.dd_event_outbox set created_at='2026-12-19T19:00:00Z'::timestamptz where id=${historical}::uuid`;
+  const protectedBefore = await Promise.all([historical,operator].map(get));
+  const boundEnv = {...env,NOTIFICATION_DELIVERY_ENABLED:'true',NOTIFICATION_RELEASE_AFTER:cutoff.toISOString(),
+    NOTIFICATION_ONLY_EVENT_ID:target,NOTIFICATION_TEST_REQUEST_ID:requestId,
+    NOTIFICATION_TEST_RECIPIENT:recipient,NOTIFICATION_TEST_EXPIRES_AT:new Date(Date.now()+300000).toISOString()};
+  const options = {env:boundEnv,releaseAfter:cutoff,onlyEventId:target};
+  const before = await get(target);
+  await run({...options,env:{...boundEnv,NOTIFICATION_TEST_RECIPIENT:'not-owner@example.invalid'}});
+  await run({...options,env:{...boundEnv,NOTIFICATION_TEST_REQUEST_ID:crypto.randomUUID()}});
+  assert.deepEqual(await get(target),before);assert.equal(calls.length,0);
+  mode='429_ONCE';
+  await Promise.all([run(options),run({...options,db:competitor})]);
+  const attempted = await get(target);
+  assert.equal(attempted.attempts,1);assert.equal(calls.length,1);
+  assert.equal(JSON.parse(calls[0].body).to,recipient);
+  assert.equal(attempted.delivery_outcome,'REJECTED');
+  assert.ok(attempted.first_attempt_at);
+  await assert.rejects(resumeConfigurationBlocked({db,id:target,env:boundEnv,renderEmail}));
+  await db.$executeRaw`update public.dd_event_outbox set available_at=now() where id=${target}::uuid`;
+  await run(options);assert.equal(calls.length,1);assert.equal((await get(target)).attempts,1);
+  assert.deepEqual(await Promise.all([historical,operator].map(get)),protectedBefore);
+});
+
+test('owner-only bound test persists exactly one provider receipt and excludes replay',async()=>{
+  await reset();
+  const target=await insert();const other=await insert();const requestId=crypto.randomUUID();
+  const cutoff=new Date('2026-12-19T20:30:00Z');const recipient='owner@example.invalid';
+  const payload=JSON.stringify({to:recipient,template:'customer-request-received',html:'<p>Synthetic</p>'});
+  await db.$executeRaw`update public.dd_event_outbox set aggregate_id=${requestId}::uuid,aggregate_type='SERVICE_REQUEST',
+    event_type='CUSTOMER_REQUEST_RECEIVED',payload=${payload}::jsonb,created_at='2026-12-19T22:26:13Z'::timestamptz where id=${target}::uuid`;
+  const protectedBefore=await get(other);
+  const boundEnv={...env,NOTIFICATION_DELIVERY_ENABLED:'true',NOTIFICATION_RELEASE_AFTER:cutoff.toISOString(),
+    NOTIFICATION_ONLY_EVENT_ID:target,NOTIFICATION_TEST_REQUEST_ID:requestId,NOTIFICATION_TEST_RECIPIENT:recipient,
+    NOTIFICATION_TEST_EXPIRES_AT:new Date(Date.now()+300000).toISOString()};
+  const options={env:boundEnv,releaseAfter:cutoff,onlyEventId:target};
+  await Promise.all([run(options),run({...options,db:competitor})]);await run(options);
+  const row=await get(target);assert.equal(row.status,'PROCESSED');assert.equal(row.attempts,1);
+  assert.equal(row.provider_email_id,'synthetic-email-1');assert.equal(calls.length,1);assert.deepEqual(await get(other),protectedBefore);
+});
