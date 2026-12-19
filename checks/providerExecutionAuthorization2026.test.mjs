@@ -1,11 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import {
   isProviderAssignmentValid,
   isProviderFieldEventAllowed,
   isProviderTaskMutationAllowed,
-} from '../src/lib/operations/providerExecutionAuthorization2026.mjs';
+} from '../src/lib/operations/providerExecutionAuthorization2026.js';
 
 const api = readFileSync(new URL('../api-handlers/portal-operations.js', import.meta.url), 'utf8');
 const offerSql = readFileSync(new URL('../supabase/migrations/20260828011242_fulfillment_provider_activation_and_offer_flow.sql', import.meta.url), 'utf8');
@@ -68,4 +69,14 @@ test('provider offer response delegates identity and expiry to the existing data
   assert.ok(providerOfferSql.includes('private.dd_current_provider_id()'));
   assert.ok(offerSql.includes('a.offer_expires_at is not null and a.offer_expires_at <= now()'));
   assert.ok(api.includes("context.userSupabase.rpc('dd_respond_to_my_offer'"));
+});
+
+test('Vercel CommonJS can load the canonical provider execution gate without ERR_REQUIRE_ESM', () => {
+  const require = createRequire(import.meta.url);
+  const cjs = require('../src/lib/operations/providerExecutionAuthorization2026.js');
+  assert.equal(cjs.isProviderAssignmentValid, isProviderAssignmentValid);
+  assert.equal(cjs.isProviderFieldEventAllowed, isProviderFieldEventAllowed);
+  assert.equal(cjs.isProviderTaskMutationAllowed, isProviderTaskMutationAllowed);
+  assert.match(api, /from '\.\.\/src\/lib\/operations\/providerExecutionAuthorization2026\.js'/);
+  assert.doesNotMatch(api, /providerExecutionAuthorization2026\.mjs/);
 });

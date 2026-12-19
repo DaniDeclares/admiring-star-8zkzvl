@@ -16,19 +16,23 @@ const FIELD_EVENT_STATES = Object.freeze({
   LOCATION_PING: new Set(['SCHEDULED', 'EN_ROUTE', 'ARRIVED', 'IN_PROGRESS']),
 });
 
-export function isProviderAssignmentValid(assignment, { jobId, providerId, allowedStatuses = ['ACCEPTED'] } = {}) {
+function isProviderAssignmentValid(assignment, { jobId, providerId, allowedStatuses = ['ACCEPTED'] } = {}) {
   if (!assignment || !jobId || !providerId) return false;
   if (String(assignment.job_id) !== String(jobId) || String(assignment.provider_id) !== String(providerId)) return false;
   return allowedStatuses.includes(String(assignment.assignment_status || '').toUpperCase());
 }
 
-export function isProviderFieldEventAllowed(eventType, jobStatus) {
+function isProviderFieldEventAllowed(eventType, jobStatus) {
   const event = String(eventType || '').toUpperCase();
   const status = String(jobStatus || '').toUpperCase();
   if (event === 'WORK_STARTED' || event === 'WORK_COMPLETED' || JOB_TERMINAL_STATES.has(status)) return false;
   return Boolean(FIELD_EVENT_STATES[event]?.has(status));
 }
 
-export function isProviderTaskMutationAllowed(jobStatus) {
+function isProviderTaskMutationAllowed(jobStatus) {
   return ['IN_PROGRESS', 'REWORK_REQUESTED'].includes(String(jobStatus || '').toUpperCase());
 }
+
+exports.isProviderAssignmentValid = isProviderAssignmentValid;
+exports.isProviderFieldEventAllowed = isProviderFieldEventAllowed;
+exports.isProviderTaskMutationAllowed = isProviderTaskMutationAllowed;
