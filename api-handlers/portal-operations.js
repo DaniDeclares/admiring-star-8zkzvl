@@ -10,7 +10,7 @@ import { PROVIDER_AGREEMENT_VERSION } from '../src/data/providerAgreement.js';
 import { encryptTin, decryptTin, isW9EncryptionConfigured } from './_w9Crypto.js';
 import { mintAppointmentToken } from './_appointmentTokens.js';
 import Stripe from 'stripe';
-import { isProviderAssignmentValid, isProviderFieldEventAllowed, isProviderTaskMutationAllowed } from '../src/lib/operations/providerExecutionAuthorization2026.mjs';
+import { isProviderAssignmentValid, isProviderFieldEventAllowed, isProviderTaskMutationAllowed } from '../src/lib/operations/providerExecutionAuthorization2026.js';
 
 // Verbatim from Form W-9 (Rev. March 2024), Part II Certification -- the IRS's
 // electronic-submission spec requires the perjury statement to carry this exact
