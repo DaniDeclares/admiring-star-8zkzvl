@@ -255,7 +255,9 @@ test('owner-only bound test sends just one fresh exact recipient and never retri
   const attempted = await get(target);
   assert.equal(attempted.attempts,1);assert.equal(calls.length,1);
   assert.equal(JSON.parse(calls[0].body).to,recipient);
-  assert.equal(attempted.delivery_outcome,'RETRYABLE');
+  assert.equal(attempted.delivery_outcome,'REJECTED');
+  assert.ok(attempted.first_attempt_at);
+  await assert.rejects(resumeConfigurationBlocked({db,id:target,env:boundEnv,renderEmail}));
   await db.$executeRaw`update public.dd_event_outbox set available_at=now() where id=${target}::uuid`;
   await run(options);assert.equal(calls.length,1);assert.equal((await get(target)).attempts,1);
   assert.deepEqual(await Promise.all([historical,operator].map(get)),protectedBefore);
