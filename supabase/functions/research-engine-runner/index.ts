@@ -71,11 +71,21 @@ Deno.serve(async (req:Request)=>{
       const excerpt=text?text.slice(0,6000):`[${contentType||"binary"} source; ${bytes.length} bytes; content hash recorded]`;
       const now=new Date().toISOString();
 
-      await db.from("dd_research_source_snapshots").insert({
+      // Preserve observation evidence; reference an identical previously stored excerpt.
+      let excerptRef: string | null = null;
+      if(response.ok && source.last_content_hash === hash){
+        const {data:prior,error:priorError}=await db.from("dd_research_source_snapshots")
+          .select("id").eq("source_id",source.id).eq("content_hash",hash)
+          .eq("http_status",response.status).eq("excerpt",excerpt)
+          .order("fetched_at",{ascending:false}).limit(1).maybeSingle();
+        if(!priorError && prior) excerptRef=prior.id;
+      }
+      const {error:snapshotError}=await db.from("dd_research_source_snapshots").insert({
         source_id:source.id,http_status:response.status,content_hash:hash,content_length:bytes.length,
-        changed,matched_signals:matched,excerpt,
-        metadata:{finalUrl:response.url,contentType}
+        changed,matched_signals:matched,excerpt:excerptRef ? null : excerpt,
+        metadata:{finalUrl:response.url,contentType,...(excerptRef ? {excerptSnapshotId:excerptRef} : {})}
       });
+      if(snapshotError) throw new Error(snapshotError.message);
       await db.from("dd_research_sources").update({
         last_checked_at:now,last_http_status:response.status,last_content_hash:hash,
         last_changed_at:changed?now:undefined,consecutive_failures:0,last_error:null,updated_at:now

@@ -129,13 +129,23 @@ async function processResearchSources() {
         ? cleanText.slice(0, 6000)
         : `[${contentType || 'binary'} source; ${buffer.length} bytes; content hash recorded]`;
 
+      // Preserve observation evidence; reference an identical previously stored excerpt.
+      const priorExcerpt = response.ok && source.last_content_hash === contentHash
+        ? await prisma.$queryRaw`
+            select id from public.dd_research_source_snapshots
+            where source_id = ${source.id}::uuid and content_hash = ${contentHash}
+              and http_status = ${response.status} and excerpt = ${excerpt}
+            order by fetched_at desc limit 1
+          `
+        : [];
+      const excerptRef = priorExcerpt[0]?.id || null;
       await prisma.$executeRaw`
         insert into public.dd_research_source_snapshots
           (source_id,http_status,content_hash,content_length,changed,matched_signals,excerpt,metadata)
         values
           (${source.id}::uuid,${response.status},${contentHash},${buffer.length},${changed},
-           ${JSON.stringify(matchedSignals)}::jsonb,${excerpt},
-           ${JSON.stringify({ finalUrl: response.url, contentType })}::jsonb)
+           ${JSON.stringify(matchedSignals)}::jsonb,${excerptRef ? null : excerpt},
+           ${JSON.stringify({ finalUrl: response.url, contentType, ...(excerptRef ? { excerptSnapshotId: excerptRef } : {}) })}::jsonb)
       `;
 
       await prisma.$executeRaw`
