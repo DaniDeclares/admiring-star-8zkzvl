@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import prisma from '../lib/prisma.js';
-import { processNotificationOutbox, resolveDeliveryGate } from '../lib/notificationOutbox.mjs';
+import { processNotificationOutbox, resolveDeliveryGate } from '../lib/notificationOutbox.cjs';
 import { renderTransactionalEmail } from './daniTransactionalEmailTemplates.js';
 
 const CRON_SECRET = process.env.CRON_SECRET;

@@ -1,5 +1,5 @@
 import prisma from '../lib/prisma.js';
-import { quoteIdentity, findQuoteReplay } from '../lib/quoteSubmissionIdentity.mjs';
+import { quoteIdentity, findQuoteReplay } from '../lib/quoteSubmissionIdentity.cjs';
 import { createClient } from '@supabase/supabase-js';
 import { buildIntakeRoutingContext, routeIntake } from '../src/lib/operations/intakeRouting2026.js';
 import { getChannelGovernanceDecision, resolveCH01CommercialSelection, resolveVerifiedCommunity } from '../src/lib/operations/governedCommercialGate2026.js';
