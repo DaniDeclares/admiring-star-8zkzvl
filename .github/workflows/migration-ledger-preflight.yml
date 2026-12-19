@@ -6,6 +6,7 @@ on:
       - 'scripts/checkLocalMigrationVersions.mjs'
       - 'scripts/checkProductionMigrationLedger.test.mjs'
       - 'supabase/migrations/**'
+      - 'supabase/production-ledger/**'
       - '.github/workflows/migration-ledger-preflight.yml'
   push:
     branches: [main]
@@ -14,6 +15,7 @@ on:
       - 'scripts/checkLocalMigrationVersions.mjs'
       - 'scripts/checkProductionMigrationLedger.test.mjs'
       - 'supabase/migrations/**'
+      - 'supabase/production-ledger/**'
       - '.github/workflows/migration-ledger-preflight.yml'
 permissions:
   contents: read

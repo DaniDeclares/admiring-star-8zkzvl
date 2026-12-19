@@ -121,9 +121,17 @@ jobs:
           cp "supabase/migrations/$resource_migration" "$RUNNER_TEMP/$resource_migration"
           cp "supabase/migrations/$soak_migration" "$RUNNER_TEMP/$soak_migration"
           cp "supabase/migrations/$completion_attention_migration" "$RUNNER_TEMP/$completion_attention_migration"
+          outbox_recovery_migration="20261016201500_dd_event_outbox_delivery_reconciliation.sql"
+          quote_identity_migration="20261219203500_quote_submission_identity.sql"
+          cp "supabase/migrations/$outbox_recovery_migration" "$RUNNER_TEMP/$outbox_recovery_migration"
+          cp "supabase/migrations/$quote_identity_migration" "$RUNNER_TEMP/$quote_identity_migration"
           python3 scripts/assemble_production_replay_workspace.py . "$RUNNER_TEMP/replay-migrations" --legacy-cutoff 20260930140500 --report assembly-report.json
           rm -f supabase/migrations/*.sql
           cp "$RUNNER_TEMP"/replay-migrations/*.sql supabase/migrations/
+          test ! -e "supabase/migrations/$outbox_recovery_migration"
+          test ! -e "supabase/migrations/$quote_identity_migration"
+          cp "$RUNNER_TEMP/$outbox_recovery_migration" "supabase/migrations/$outbox_recovery_migration"
+          cp "$RUNNER_TEMP/$quote_identity_migration" "supabase/migrations/$quote_identity_migration"
           test ! -e "supabase/migrations/$clock_migration"
           cp "$RUNNER_TEMP/$clock_migration" "supabase/migrations/$clock_migration"
           # The owner-review provisioning ran through Supabase MCP as ledger version
@@ -798,6 +806,29 @@ jobs:
           fi
           eval "$(supabase status -o env)"
           psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/20261120_agent_runtime_resource_governor.sql
+
+      - name: Verify recovery schema on isolated replay
+        run: |
+          eval "$(supabase status -o env)"
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -c "select notification_identity, provider_email_id, claim_token from public.dd_event_outbox limit 0;"
+          psql "$DB_URL" -v ON_ERROR_STOP=1 <<'SQL'
+          DO $$ BEGIN IF to_regclass('public.dd_service_requests_quote_submission_identity_unique') IS NULL THEN RAISE EXCEPTION 'quote submission identity index missing'; END IF; END $$;
+          SQL
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+          cache: npm
+
+      - name: Install isolated worker test dependencies
+        run: npm ci
+
+      - name: Execute existing outbox contract against fully migrated disposable Supabase
+        env:
+          OUTBOX_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres?connection_limit=4
+          OUTBOX_TEST_CONTEXT: ISOLATED_SUPABASE_REPLAY
+          OUTBOX_TEST_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: node --test tests/notification-outbox-contract.test.mjs
 
       - name: Stop isolated local Supabase
         if: always()
