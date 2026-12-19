@@ -11,7 +11,7 @@ function ServiceCard({base,variants,hidePublicPrice=false}){
  const sorted=[...variants].sort((a,b)=>priceValue(a)-priceValue(b));
  const hasVariants=sorted.length>1;
  const lowest=sorted[0];
- const gated=lowest.checkoutEligible===false;
+ const gated=sorted.some(service=>service.checkoutEligible!==true);
  const ctaLabel=hidePublicPrice||gated?'Request Custom Scope Quote':hasVariants?'Choose options':'Request service';
  const visual=getServiceVisuals(lowest.division,lowest.name,lowest.serviceId)[0];
  return <div className="rounded-2xl border border-[#ead9b3] bg-white overflow-hidden hover:border-[#caa24a] transition">
@@ -19,7 +19,7 @@ function ServiceCard({base,variants,hidePublicPrice=false}){
   <div className="p-5">
    <div className="flex flex-wrap items-start justify-between gap-3">
     <div><h3 className="font-black text-[#5a1624] text-lg leading-tight">{base}</h3><p className="mt-1 text-sm text-[#806d72]">{hasVariants?`${sorted.length} options available`:lowest.unit||'Service'}</p></div>
-    <span className="shrink-0 font-black text-[#6b1f2b]">{hidePublicPrice?'Solicitation / quote':hasVariants?`From ${money(priceValue(lowest))}`:priceLabelFor(lowest)}</span>
+    <span className="shrink-0 font-black text-[#6b1f2b]">{hidePublicPrice?'Solicitation / quote':gated?'Quote required':hasVariants?`From ${money(priceValue(lowest))}`:priceLabelFor(lowest)}</span>
    </div>
    {gated&&<p className="mt-2 text-xs font-bold text-[#9b6b00]">Custom scope — we'll confirm exact pricing after intake.</p>}
    <a href={`/request-service?service=${encodeURIComponent(lowest.serviceId)}`} className="mt-3 inline-flex items-center gap-1 text-xs font-black uppercase tracking-wide text-[#855d15] hover:text-[#5a1624]">{ctaLabel}<ArrowRight className="w-4 h-4"/></a>
