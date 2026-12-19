@@ -1,4 +1,5 @@
 import prisma from '../lib/prisma.js';
+import { quoteIdentity, findQuoteReplay } from '../lib/quoteSubmissionIdentity.mjs';
 import { createClient } from '@supabase/supabase-js';
 import { buildIntakeRoutingContext, routeIntake } from '../src/lib/operations/intakeRouting2026.js';
 import { getChannelGovernanceDecision, resolveCH01CommercialSelection, resolveVerifiedCommunity } from '../src/lib/operations/governedCommercialGate2026.js';
@@ -63,6 +64,13 @@ export default async function handler(req,res){
  if(req.method!=='POST')return res.status(405).json({error:'This action is not available.'});
  try{
   const {name,email,phone,category,serviceType,serviceId,pricingServiceId,commercialIntent,details,channelType,organizationName,locationAddress,locationCity,locationState,locationZip,timeline,budgetRange,requestedStartAt,commercialModel,subchannelCode,requestedTimezone='America/New_York',frontDoorCode,referralCode}=req.body||{};
+  const quoteMode=req.body?.requestMode==='RESIDENTIAL_CLEANING_QUOTE';
+  let quote=null;
+  if(quoteMode){
+   try { quote=quoteIdentity(req.body,req.headers?.['x-dani-quote-submission-id']); }
+   catch { return res.status(400).json({error:'Invalid quote submission. Refresh the form and try again.'}); }
+   if(channelType!=='B2C'||serviceId||pricingServiceId||commercialIntent||requestedStartAt||frontDoorCode||referralCode)return res.status(400).json({error:'Residential quotes cannot reserve appointments, activate a price or initiate payment.'});
+  }
   if(!name||(!email&&!phone))return res.status(400).json({error:'Please provide your name and at least one way to contact you.'});
   const normalizedState=String(locationState||'').trim().toUpperCase();
   const normalizedCity=String(locationCity||'').trim();
@@ -117,8 +125,12 @@ export default async function handler(req,res){
   let booking=null;
   let referralAttribution=null;
   const result=await prisma.$transaction(async tx=>{
+   if(quote){
+    const prior=await findQuoteReplay(tx,quote);
+    if(prior)return {request:prior,replayed:true};
+   }
    const lead=await tx.lead.create({data:{full_name:name,email:email||null,phone:phone||null,organization_name:organizationName||null,status:'new',notes:null}});
-   const request=await tx.serviceRequest.create({data:{leadId:lead.id,service_category:category||null,service_needed:serviceType||category||null,location_address:fullServiceAddress,timeline:timeline||null,budget_range:budgetRange||null,request_details:details||'Service request submitted via website.',property_details:{operationsRouting:{...routingContext,subchannelCode:serverCommercialIntent?.subchannelCode||subchannelCode||null},pricingServiceId:serviceRef,commercialIntent:serverCommercialIntent,requestedStartAt:requestedStartAt||null,requestedTimezone,bookingStatus:requestedStartAt?'HOLD_REQUESTED':'NOT_REQUESTED',frontDoorCode:frontDoorCode||null,governedChannelCode,marketingAttribution:sanitizeMarketingAttribution(req.body?.marketingAttribution),serviceAddress:{street:normalizedStreet,city:normalizedCity,state:normalizedState,zip:normalizedZip}},status:requestState,priority:'normal',channelType:channelType||null,officialChannel:governedChannelCode,commercialModel:routingContext.commercialModel||null,subchannelCode:serverCommercialIntent?.subchannelCode||subchannelCode||null,jurisdictionState:normalizedState,organizationId:portalOrganizationId||null}});
+   const request=await tx.serviceRequest.create({data:{leadId:lead.id,service_category:category||null,service_needed:serviceType||category||null,location_address:fullServiceAddress,timeline:timeline||null,budget_range:budgetRange||null,request_details:details||'Service request submitted via website.',property_details:{...(quote?{quoteIntake:quote}:{}),operationsRouting:{...routingContext,subchannelCode:serverCommercialIntent?.subchannelCode||subchannelCode||null},pricingServiceId:serviceRef,commercialIntent:serverCommercialIntent,requestedStartAt:requestedStartAt||null,requestedTimezone,bookingStatus:requestedStartAt?'HOLD_REQUESTED':'NOT_REQUESTED',frontDoorCode:frontDoorCode||null,governedChannelCode,marketingAttribution:sanitizeMarketingAttribution(req.body?.marketingAttribution),serviceAddress:{street:normalizedStreet,city:normalizedCity,state:normalizedState,zip:normalizedZip}},status:requestState,priority:'normal',channelType:channelType||null,officialChannel:governedChannelCode,commercialModel:routingContext.commercialModel||null,subchannelCode:serverCommercialIntent?.subchannelCode||subchannelCode||null,jurisdictionState:normalizedState,organizationId:portalOrganizationId||null}});
    
    if(paymentEligible){await tx.dd_estimates.create({data:{division_slug:'concierge',lead_id:lead.id,service_request_id:request.id,client_name:name,client_phone:phone||'',client_email:email||'',client_type:'B2C',organization_name:organizationName||null,location_address:fullServiceAddress,timeline:timeline||null,state:normalizedState,zip_code:normalizedZip,intake_answers:{serviceId:serviceRef,commercialIntent:serverCommercialIntent,serviceAddress:{street:normalizedStreet,city:normalizedCity,state:normalizedState,zip:normalizedZip}},client_notes:details||null,estimate_status:'approved',priority:'normal',base_subtotal:frozenPrice,estimated_total:frozenPrice,deposit_due:frozenPrice}});}
    if(normalizedReferralCode){
@@ -173,12 +185,8 @@ export default async function handler(req,res){
       throw error;
     }
    }
-   return {lead,request};
-  });
-  const request=result.request;
-  const notificationText=['New DANI DECLARES service request',`Name: ${name}`,`Email: ${email||'not provided'}`,`Phone: ${phone||'not provided'}`,`Customer type: ${channelType||'not specified'}`,`Starting point: ${frontDoorCode||'not specified'}`,`Service: ${serviceType||category||'not specified'}`,`Service reference: ${serviceRef||'not specified'}`,`Location: ${fullServiceAddress}`,`Requested date/time: ${requestedStartAt||'not provided'}`,`Timeline: ${timeline||'not provided'}`,`Budget: ${budgetRange||'not provided'}`,`Request ID: ${request.id}`,`Booking hold: ${booking?.id||'none'}`].join('\n');
+   const notificationText=['New DANI DECLARES service request',`Name: ${name}`,`Email: ${email||'not provided'}`,`Phone: ${phone||'not provided'}`,`Customer type: ${channelType||'not specified'}`,`Starting point: ${frontDoorCode||'not specified'}`,`Service: ${serviceType||category||'not specified'}`,`Service reference: ${serviceRef||'not specified'}`,`Location: ${fullServiceAddress}`,`Requested date/time: ${requestedStartAt||'not provided'}`,`Timeline: ${timeline||'not provided'}`,`Budget: ${budgetRange||'not provided'}`,`Request ID: ${request.id}`,`Booking hold: ${booking?.id||'none'}`].join('\n');
   if(!req.__daniTesterProof){
-  try{
    if(process.env.NOTIFICATION_EMAIL)await publishOperationalEvent({
     eventType:'LEAD_CREATED',
     aggregateType:'SERVICE_REQUEST',
@@ -206,7 +214,7 @@ export default async function handler(req,res){
        bookingHold:booking?.id||'none'
       }
      }
-   });
+   },tx);
    // The operator notification and the customer confirmation are separate delivery
    // intents. A successful intake must not depend on the operator mailbox being the
    // same address as the customer's mailbox.
@@ -243,7 +251,7 @@ export default async function handler(req,res){
        location:locationAddress||'Not specified'
       }
      }
-    });
+    },tx);
    }
    if(process.env.NOTIFICATION_PHONE)await publishOperationalEvent({
     eventType:'LEAD_CREATED',
@@ -252,11 +260,14 @@ export default async function handler(req,res){
     eventKey:`lead-created-sms:${request.id}`,
     channel:'SMS',
     payload:{to:process.env.NOTIFICATION_PHONE,text:`New DANI DECLARES request: ${name}; ${serviceType||category||'service'}; ${phone||email||''}; Request ${request.id}`}
-   });
-  }catch(notificationError){console.error('Lead notification queue error:',notificationError)}
+   },tx);
   }
-  return res.status(200).json({success:true,message:'We received your request.',requestId:request.id,paymentPending:paymentEligible,status:requestState,referralAttributed:Boolean(referralAttribution),booking:booking?{id:booking.id,startsAt:booking.requested_start_at,endsAt:booking.requested_end_at,holdExpiresAt:booking.hold_expires_at,durationMinutes:booking.duration_minutes}:null});
+   return {lead,request};
+  });
+  const request=result.request;
+  return res.status(200).json({success:true,message:'We received your request.',requestId:request.id,replayed:Boolean(result.replayed),paymentPending:paymentEligible,status:result.replayed?request.status:requestState,referralAttributed:Boolean(referralAttribution),booking:booking?{id:booking.id,startsAt:booking.requested_start_at,endsAt:booking.requested_end_at,holdExpiresAt:booking.hold_expires_at,durationMinutes:booking.duration_minutes}:null});
  }catch(error){
+  if(error?.code==='QUOTE_SUBMISSION_CONFLICT')return res.status(409).json({error:'That submission reference belongs to a different request. Contact DANI DECLARES before submitting again.'});
   captureServerException(error,{route:'/api/intake-webhook',stage:'request_persistence'});
   await flushServerSentry();
   const diagnostic=await recordIntakeFailure(req,error);
