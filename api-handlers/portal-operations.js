@@ -1,6 +1,7 @@
 import { authenticatePortalRequest, requireRole } from './_portalAuth.js';
 import { getWorkClockSnapshot, applyWorkClockAction } from '../src/lib/operations/workClock2026.js';
 import { captureServerException, flushServerSentry } from '../src/lib/serverSentry.js';
+import { QuoteScopeError } from '../src/lib/operations/quoteScopeIntegrity2026.js';
 import { getQuoteCatalog, createEstimate } from '../src/lib/operations/quoteBuilder2026.js';
 import { canSubmitCustomerQuoteDecision, toCustomerFacingEstimate } from '../src/lib/operations/customerQuoteScope2026.js';
 import { createEstimateAssignmentOffer, getProviderEstimateAssignments, getOwnerEstimateAssignments, respondToEstimateAssignment, respondToOwnerEstimateAssignment, resolveEstimateCounteroffer } from '../src/lib/operations/estimateAssignments2026.js';
@@ -1620,5 +1621,5 @@ export default async function handler(req, res) {
       return ok(res, { notificationPreferences: data });
     }
     return fail(res, `Unknown portal action: ${action}`);
-  } catch (error) { captureServerException(error,{route:'/api/portal-operations',stage:'portal_operation'}); await flushServerSentry(); console.error('Portal operations error:', error); return fail(res, 'Operational request failed.', 500); }
+  } catch (error) { if(error instanceof QuoteScopeError) return fail(res,error.message,error.status); captureServerException(error,{route:'/api/portal-operations',stage:'portal_operation'}); await flushServerSentry(); console.error('Portal operations error:', error); return fail(res, 'Operational request failed.', 500); }
 }
