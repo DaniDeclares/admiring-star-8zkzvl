@@ -88,3 +88,29 @@ test('saved estimate association cannot be omitted swapped detached or attached 
  assert.equal(bindEstimateRequest({service_request_id:'req'},'req'),'req');
  assert.equal(bindEstimateRequest(null,'req'),'req');
 });
+
+test('all additional numeric scope keys observed in the governed service schemas reject reductions or omission',()=>{
+ for(const key of ['affected_areas','estimated_items','estimated_weight_lb','extra_staff','handlers','linear_footage','lodging_nights','miles_one_way','print_locations','sale_days','storage_months','stores','surface_area','visits']){
+  const saved={components:[{sku:'A',answers:{[key]:10}}]};
+  for(const answers of [{[key]:9},{},{[key]:false},{[key]:'bad'}]) assert.throws(()=>assertOriginalScopeRetained(saved,[{serviceSku:'A',answers}]),QuoteScopeError,key);
+  assert.equal(assertOriginalScopeRetained(saved,[{serviceSku:'A',answers:{[key]:'10'}}]),true,key);
+ }
+});
+test('real bedroom and bathroom 4+ options retain open-ended scope without coercion',()=>{
+ for(const key of ['bedroom_count','bathroom_count']){
+  const saved={components:[{sku:'A',answers:{[key]:'4+'}}]};
+  assert.equal(assertOriginalScopeRetained(saved,[{serviceSku:'A',answers:{[key]:'4+'}}]),true);
+  assert.throws(()=>assertOriginalScopeRetained(saved,[{serviceSku:'A',answers:{[key]:4}}]),QuoteScopeError);
+  assert.equal(assertOriginalScopeRetained({components:[{sku:'A',answers:{[key]:'3'}}]},[{serviceSku:'A',answers:{[key]:'4+'}}]),true);
+ }
+});
+test('after-hours boolean is not mistaken for numeric hours and cannot be downgraded',()=>{
+ const saved={components:[{sku:'A',answers:{after_hours:true,hours:2}}]};
+ assert.equal(assertOriginalScopeRetained(saved,[{serviceSku:'A',answers:{after_hours:true,hours:2}}]),true);
+ assert.throws(()=>assertOriginalScopeRetained(saved,[{serviceSku:'A',answers:{after_hours:false,hours:2}}]),QuoteScopeError);
+ assert.equal(assertOriginalScopeRetained({components:[{sku:'A',answers:{after_hours:false}}]},[{serviceSku:'A',answers:{after_hours:false}}]),true);
+});
+test('monetary inputs are not treated as customer scope quantities',()=>{
+ const saved={components:[{sku:'A',answers:{monthly_budget:500,materials_cost:50,product_cost:100}}]};
+ assert.equal(assertOriginalScopeRetained(saved,[{serviceSku:'A',answers:{monthly_budget:400,materials_cost:40,product_cost:90}}]),true);
+});

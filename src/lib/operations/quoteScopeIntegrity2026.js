@@ -6,14 +6,24 @@ const record=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
 const skuText=v=>typeof v==='string'?v.trim():'';
 const role=v=>v==null||v===''?'PRIMARY':v;
 const knownRoles=new Set(['PRIMARY','ADD_ON','COMPANION']);
-const quantityKey=k=>/(?:^|_)(?:quantity|qty|count|units|hours|minutes|pages|rows|records|files|rooms|bedrooms|bathrooms|sqft|square_footage|square_feet|linear_feet|stops|number_of)(?:$|_)/i.test(k.replace(/([a-z])([A-Z])/g,'$1_$2'));
+// Additional scope-bearing numeric keys observed in the existing service quote schemas.
+// Monetary inputs (budget, costs, vendor quotes) are not quantities and stay governed by pricing.
+const extraQuantityKeys=new Set(['affected_areas','estimated_items','estimated_weight_lb','extra_staff','handlers','linear_footage','lodging_nights','miles_one_way','print_locations','sale_days','storage_months','stores','surface_area','visits']);
+const normalizedKey=k=>k.replace(/([a-z])([A-Z])/g,'$1_$2').toLowerCase();
+const quantityKey=k=>{
+  const key=normalizedKey(k);
+  return key!=='after_hours'&&(extraQuantityKeys.has(key)||/(?:^|_)(?:quantity|qty|count|units|hours|minutes|pages|rows|records|files|rooms|bedrooms|bathrooms|sqft|square_footage|square_feet|linear_feet|stops|number_of)(?:$|_)/i.test(key));
+};
+const openEndedRoomCount=(k,v)=>['bedroom_count','bathroom_count'].includes(normalizedKey(k))&&v==='4+';
+const quantityValue=(k,v)=>openEndedRoomCount(k,v)?4:numeric(v);
 function numeric(v) {
   if ((typeof v!=='number'&&typeof v!=='string')||String(v).trim()===''||!Number.isFinite(Number(v))||Number(v)<0) return null;
   return Number(v);
 }
 function validateQuantities(obj) {
   for (const [k,v] of Object.entries(obj||{})) {
-    if (quantityKey(k)&&v!==null&&v!==''&&numeric(v)===null) throw new QuoteScopeError('Invalid scope quantity: '+k);
+    if (quantityKey(k)&&v!==null&&v!==''&&quantityValue(k,v)===null) throw new QuoteScopeError('Invalid scope quantity: '+k);
+    if(normalizedKey(k)==='after_hours'&&v!=null&&v!==''&&typeof v!=='boolean') throw new QuoteScopeError('Invalid after-hours scope flag.');
   }
 }
 export function bindEstimateRequest(existingEstimate, requestedRequestId) {
@@ -50,8 +60,12 @@ function retains(row,item){
   if(row.parentServiceSku&&row.parentServiceSku!==skuText(item.parentServiceSku))return false;
   if(row.quantity!=null&&(numeric(item.quantity??item.answers?.quantity)===null||numeric(item.quantity??item.answers?.quantity)<numeric(row.quantity)))return false;
   for(const [k,v] of Object.entries(row.answers||{})){
+    if(normalizedKey(k)==='after_hours'&&v===true&&item.answers?.[k]!==true)return false;
     if(!quantityKey(k)||v==null||v==='')continue;
-    const n=numeric(item.answers?.[k]); if(n===null||n<numeric(v)) return false;
+    const requested=item.answers?.[k];
+    // Do not silently narrow the open-ended 4+ option to an exact four.
+    if(openEndedRoomCount(k,v)&&!openEndedRoomCount(k,requested))return false;
+    const n=quantityValue(k,requested); if(n===null||n<quantityValue(k,v)) return false;
   }
   return true;
 }
