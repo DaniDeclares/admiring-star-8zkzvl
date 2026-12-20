@@ -39,6 +39,9 @@ jobs:
       - name: ✅ Run tests
         run: npm test -- --watchAll=false
 
+      - name: 🧪 Run governed assigned-worker bridge regression
+        run: node --test tests/aiAssignedWorkerBridge.test.mjs
+
       - name: ✅ Work clock time study and auth regression
         run: node --test checks/workClock2026.test.mjs
 
@@ -50,6 +53,9 @@ jobs:
 
       - name: ✅ Run Stripe crosswalk regression
         run: node --test scripts/auditStripeCanonicalCrosswalk.test.mjs
+
+      - name: Production revenue recovery (isolated, no external sends)
+        run: node --test tests/productionRevenueRecovery.test.mjs
 
       - name: 🏗️ Build project
         run: npm run build

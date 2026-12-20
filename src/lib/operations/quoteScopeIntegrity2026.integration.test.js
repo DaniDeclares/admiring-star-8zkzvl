@@ -21,3 +21,26 @@ describe('existing createEstimate server guard against truncated website scope',
   expect(from.mock.calls.map(c=>c[0])).toEqual(['service_requests','dd_service_markets']);
  });
 });
+
+
+describe('saved estimate request binding',()=>{
+ const estimate={id:'est',public_reference:'EST-test',estimate_status:'needs_review',service_request_id:'req'};
+ test.each([undefined,null,'','other'])('rejects omitted/changed association %p before other reads',async requestId=>{
+   const from=jest.fn(table=>{
+     if(table!=='dd_estimates')throw Error('Unexpected authority lookup: '+table);
+     return {select:()=>({eq:()=>({maybeSingle:async()=>({data:estimate,error:null})})})};
+   });
+   await expect(createEstimate({from},{updateEstimateId:'est',requestId,serviceSku:'A',lineItems:[{serviceSku:'A'}]})).rejects.toMatchObject({status:409});
+   expect(from.mock.calls.map(c=>c[0])).toEqual(['dd_estimates']);
+ });
+ test('bound existing estimate still blocks scope reduction before writes',async()=>{
+   const from=jest.fn(table=>{
+     if(table==='dd_estimates')return {select:()=>({eq:()=>({maybeSingle:async()=>({data:estimate,error:null})})})};
+     if(table==='service_requests')return {select:()=>({eq:()=>({maybeSingle:async()=>({data:{id:'req',scope_snapshot:{components:[{sku:'A',answers:{quantity:10}}]}},error:null})})})};
+     if(table==='dd_service_markets')return {select:()=>({eq:async()=>({data:[],error:null})})};
+     throw Error('Unexpected authority lookup: '+table);
+   });
+   await expect(createEstimate({from},{updateEstimateId:'est',requestId:'req',serviceSku:'A',lineItems:[{serviceSku:'A',answers:{quantity:1}}]})).rejects.toMatchObject({status:422});
+   expect(from.mock.calls.map(c=>c[0])).toEqual(['dd_estimates','service_requests','dd_service_markets']);
+ });
+});

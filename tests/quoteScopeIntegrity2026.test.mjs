@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {requiredScopeComponents,inspectQuoteScope,assertOriginalScopeRetained} from '../src/lib/operations/quoteScopeIntegrity2026.js';
+import {requiredScopeComponents,inspectQuoteScope,assertOriginalScopeRetained,bindEstimateRequest,QuoteScopeError} from '../src/lib/operations/quoteScopeIntegrity2026.js';
 
 const scope={components:[
  {sku:'DNI-02A-009',name:'Make-Ready Cleaning'},
@@ -60,5 +60,31 @@ test('staff UI and authoritative createEstimate both consume scope integrity gua
  const api=readFileSync(new URL('lib/operations/quoteBuilder2026.js',root),'utf8');
  assert.match(ui,/scopeIntegrity\.canCreate/);
  assert.match(ui,/scopeIntegrity\.rows\.map/);
- assert.match(api,/assertOriginalScopeRetained\(sourceRequest\.scope_snapshot, requestedLineItems\)/);
+ assert.match(api,/assertOriginalScopeRetained\(sourceRequest\?\.scope_snapshot, requestedLineItems\)/);
+});
+
+
+test('same SKU cannot reduce or omit a saved numeric quantity, and invalid quantities fail',()=>{
+ const s={components:[{sku:'A',answers:{unit_count:10}}]};
+ for (const answers of [{unit_count:1},{},{unit_count:'bad'},{unit_count:-1}]) assert.throws(()=>assertOriginalScopeRetained(s,[{serviceSku:'A',answers}]),QuoteScopeError);
+ assert.equal(assertOriginalScopeRetained(s,[{serviceSku:'A',answers:{unit_count:'10'}}]),true);
+ assert.equal(assertOriginalScopeRetained(s,[{serviceSku:'A',answers:{unit_count:11}}]),true);
+});
+test('malformed populated scope rejects rather than silently becoming empty',()=>{
+ for (const scope of [{components:{}},{components:null},{components:[null]},{components:[{sku:'A',answers:[]}]}]) assert.throws(()=>assertOriginalScopeRetained(scope,[{serviceSku:'A'}]),QuoteScopeError);
+ assert.equal(assertOriginalScopeRetained({},[{serviceSku:'A'}]),true);
+});
+test('required role and parent preserved',()=>{
+ for(const r of ['ADD_ON','COMPANION'])assert.throws(()=>assertOriginalScopeRetained({components:[{sku:'A',componentRole:'PRIMARY'}]},[{serviceSku:'A',componentRole:r}]),QuoteScopeError);
+ assert.throws(()=>assertOriginalScopeRetained({components:[{sku:'A',componentRole:'COMPANION',parentServiceSku:'P'}]},[{serviceSku:'A',componentRole:'COMPANION',parentServiceSku:'X'}]),QuoteScopeError);
+});
+test('distinct duplicate SKU lines with different quantities can match without greedy false rejection',()=>{
+ const s={components:[{sku:'A',answers:{quantity:1}},{sku:'A',answers:{quantity:10}}]};
+ assert.equal(assertOriginalScopeRetained(s,[{serviceSku:'A',answers:{quantity:10}},{serviceSku:'A',answers:{quantity:1}}]),true);
+});
+test('saved estimate association cannot be omitted swapped detached or attached without authority',()=>{
+ for(const value of [undefined,null,'','other'])assert.throws(()=>bindEstimateRequest({service_request_id:'req'},value),e=>e instanceof QuoteScopeError&&e.status===409);
+ assert.throws(()=>bindEstimateRequest({service_request_id:null},'req'),QuoteScopeError);
+ assert.equal(bindEstimateRequest({service_request_id:'req'},'req'),'req');
+ assert.equal(bindEstimateRequest(null,'req'),'req');
 });

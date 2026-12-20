@@ -1,13 +1,17 @@
 import { authenticatePortalRequest, requireRole } from './_portalAuth.js';
 import { getWorkClockSnapshot, applyWorkClockAction } from '../src/lib/operations/workClock2026.js';
 import { captureServerException, flushServerSentry } from '../src/lib/serverSentry.js';
+import { QuoteScopeError } from '../src/lib/operations/quoteScopeIntegrity2026.js';
 import { getQuoteCatalog, createEstimate } from '../src/lib/operations/quoteBuilder2026.js';
+import { canSubmitCustomerQuoteDecision, toCustomerFacingEstimate } from '../src/lib/operations/customerQuoteScope2026.js';
 import { createEstimateAssignmentOffer, getProviderEstimateAssignments, getOwnerEstimateAssignments, respondToEstimateAssignment, respondToOwnerEstimateAssignment, resolveEstimateCounteroffer } from '../src/lib/operations/estimateAssignments2026.js';
+import { normalizeGovernedAssignments } from '../src/lib/operations/governedAssignments2026.js';
 import { provisionCustomerPortalAccount } from '../src/lib/operations/customerProvisioning2026.js';
 import { PROVIDER_AGREEMENT_VERSION } from '../src/data/providerAgreement.js';
 import { encryptTin, decryptTin, isW9EncryptionConfigured } from './_w9Crypto.js';
 import { mintAppointmentToken } from './_appointmentTokens.js';
 import Stripe from 'stripe';
+import { isProviderAssignmentValid, isProviderFieldEventAllowed, isProviderTaskMutationAllowed } from '../src/lib/operations/providerExecutionAuthorization2026.js';
 
 // Verbatim from Form W-9 (Rev. March 2024), Part II Certification -- the IRS's
 // electronic-submission spec requires the perjury statement to carry this exact
@@ -107,6 +111,31 @@ async function getMessagesForJobs(supabase, jobIds) {
 function sanitizeProviderAssignment(assignment) {
   if (!assignment) return null;
   return { id: assignment.id, job_id: assignment.job_id, provider_id: assignment.provider_id, assignment_status: assignment.assignment_status, provider_notes: assignment.provider_notes, offered_at: assignment.offered_at, accepted_at: assignment.accepted_at, rejected_at: assignment.rejected_at, cancelled_at: assignment.cancelled_at, offer_expires_at: assignment.offer_expires_at, response_at: assignment.response_at, offer_sequence: assignment.offer_sequence, job: sanitizeProviderJob(assignment.job) };
+}
+async function getProviderAssignmentForAction(userSupabase, { assignmentId, jobId, providerId } = {}) {
+  if (!assignmentId || !jobId || !providerId) return null;
+  const { data, error } = await userSupabase
+    .from('dd_job_assignments')
+    .select('id, job_id, provider_id, assignment_status, offer_expires_at')
+    .eq('id', assignmentId)
+    .eq('job_id', jobId)
+    .eq('provider_id', providerId)
+    .maybeSingle();
+  if (error) throw error;
+  return data || null;
+}
+async function getAcceptedProviderAssignmentForJob(userSupabase, { jobId, providerId } = {}) {
+  if (!jobId || !providerId) return null;
+  const { data, error } = await userSupabase
+    .from('dd_job_assignments')
+    .select('id, job_id, provider_id, assignment_status, offer_expires_at')
+    .eq('job_id', jobId)
+    .eq('provider_id', providerId)
+    .eq('assignment_status', 'ACCEPTED')
+    .limit(1)
+    .maybeSingle();
+  if (error) throw error;
+  return data || null;
 }
 async function enqueueAppointmentConfirmation(supabase, appointment) {
   const { rawToken, tokenHash, expiresAt } = mintAppointmentToken(appointment.id);
@@ -250,7 +279,7 @@ async function getOwnerControlSnapshot(supabase) {
       .select('id,exception_type,source_system,description,assigned_lane,status,requires_owner_decision,resolution,created_at,updated_at')
       .not('status','in','("RESOLVED","CLOSED")').order('created_at', { ascending: false }).limit(100),
     supabase.from('dd_communication_events')
-      .select('id,direction,external_message_id,external_thread_id,sender_address,subject,relationship_type,provider_id,priority,requires_attention,attention_reason,received_at,created_at')
+      .select('id,direction,external_message_id,external_thread_id,sender_address,subject,relationship_type,provider_id,priority,requires_attention,attention_reason,classification,received_at,created_at')
       .eq('requires_attention', true).order('created_at', { ascending: false }).limit(100),
     supabase.from('dd_agent_run_control')
       .select('id,agent_key,stage_key,status,turns_used,tool_calls_used,retries_used,estimated_cost_usd,breaker_reason,fallback_used,started_at,last_activity_at,completed_at')
@@ -323,6 +352,24 @@ async function getOwnerControlSnapshot(supabase) {
     note:'These are source-specific records, not evidence that any new product was published, a lead was contacted, or money was collected. Explicit canonical autobuild candidate lineage is required to link PRs to promotion records; a release counts as verified only when execution and verification timestamp are recorded.'
   };
 
+  const governedAssignmentLabels = ['dd_governed_assignments','dd_governed_assignment_attempts','dd_governed_assignment_evaluations'];
+  const [governedAssignmentsRaw, governedAttemptsRaw, governedEvaluationsRaw] = (await Promise.all([
+    supabase.from('dd_governed_assignments')
+      .select('id,assignment_key,source_table,source_record_id,work_key,parent_assignment_id,intent,success_criteria,canonical_state,requested_by,authority,execution,retry_policy,business_outcome,current_attempt,state_reason,evaluator_version,verified_at,created_at,updated_at')
+      .order('updated_at',{ascending:false}).limit(250),
+    supabase.from('dd_governed_assignment_attempts')
+      .select('id,assignment_id,attempt_no,worker_id,execution_node,execution_mode,started_at,finished_at,target,actions_attempted,external_systems_touched,artifacts,external_receipts,side_effects,errors,worker_result,evidence_hash,created_at')
+      .order('created_at',{ascending:false}).limit(500),
+    supabase.from('dd_governed_assignment_evaluations')
+      .select('id,assignment_id,attempt_id,checks,decision,failure_code,failure_reason,required_next_action,evaluator_version,evaluated_at')
+      .order('evaluated_at',{ascending:false}).limit(500),
+  ])).map((result,i)=>tolerateMissingTable(result,governedAssignmentLabels[i]));
+  const governedAssignmentProjection = normalizeGovernedAssignments({
+    assignments: governedAssignmentsRaw.data || [],
+    attempts: governedAttemptsRaw.data || [],
+    evaluations: governedEvaluationsRaw.data || []
+  });
+
   if (degradedSources.length) {
     // Best-effort: a failure recording the diagnostic must never itself break
     // Owner HQ, which is exactly the bug this whole fix targets.
@@ -358,6 +405,8 @@ async function getOwnerControlSnapshot(supabase) {
     softwareBuildQueue: safeSoftwareBuildQueue.data || [],
     revenueAgents: revenueAgents.data || [],
     ownerAttention: ownerAttention.data || [],
+    assignmentSummary: governedAssignmentProjection.assignmentSummary,
+    assignments: governedAssignmentProjection.assignments,
     morningBrief: morningBrief.data || null,
     outcomePipeline,
     companyDomains: companyDomains.data || [],
@@ -551,7 +600,8 @@ async function getCustomerSnapshot(supabase, identity, role) {
   if (changes.error) throw changes.error;
   const invoiceMap = new Map();
   [...(jobInvoices.data || []), ...(estimateInvoices.data || [])].forEach(row => invoiceMap.set(row.id, row));
-  return { requests: requests || [], jobs: jobs || [], invoices: [...invoiceMap.values()], estimates: estimates || [], changes: changes.data || [], messages, residentCommunity, properties };
+  const customerEstimates = (estimates || []).map(toCustomerFacingEstimate);
+  return { requests: requests || [], jobs: jobs || [], invoices: [...invoiceMap.values()], estimates: customerEstimates, changes: changes.data || [], messages, residentCommunity, properties };
 }
 async function createDispatchOffer(supabase, actorId, payload) {
   const { jobId, providerId, adminNotes, providerNotes } = payload;
@@ -651,7 +701,7 @@ export default async function handler(req, res) {
       const estimateId = String(payload.estimateId || '').trim();
       const decision = String(payload.decision || '').toUpperCase();
       if (!estimateId || !['APPROVED','DECLINED'].includes(decision)) return fail(res, 'estimateId and APPROVED/DECLINED decision are required.');
-      const { data: estimate, error: estimateError } = await context.supabase.from('dd_estimates').select('id,estimate_status,service_request_id,client_name').eq('id', estimateId).maybeSingle();
+      const { data: estimate, error: estimateError } = await context.supabase.from('dd_estimates').select('id,estimate_status,service_request_id,client_name,intake_answers').eq('id', estimateId).maybeSingle();
       if (estimateError) throw estimateError;
       if (!estimate) return fail(res, 'Quote not found.', 404);
       if (estimate.estimate_status !== 'sent') return fail(res, 'This quote is not currently available for customer decision.', 409);
@@ -663,6 +713,9 @@ export default async function handler(req, res) {
         ? String(request.organization_id || '') === String(context.identity.organization_id)
         : String(request.lead_id || '') === String(context.identity.entity_id || '');
       if (!authorized) return fail(res, 'This quote is outside the current portal account scope.', 403);
+      if (!canSubmitCustomerQuoteDecision(decision, estimate)) {
+        return fail(res, 'QUOTE_SCOPE_INCOMPLETE: reviewable canonical line items are required before approval.', 409);
+      }
       const nextStatus = decision === 'APPROVED' ? 'approved' : 'declined';
       const { data: updated, error: updateError } = await context.supabase.from('dd_estimates')
         .update({ estimate_status: nextStatus, internal_notes: `Customer decision: ${nextStatus} via portal.`, updated_at: new Date().toISOString() })
@@ -1315,96 +1368,131 @@ export default async function handler(req, res) {
       if (context.isStaff) return fail(res, 'Provider job execution must be performed from a provider session.', 403);
       if (!payload.jobId) return fail(res, 'jobId is required.');
       const rpc = action === 'start_my_job' ? 'dd_start_job' : 'dd_complete_job';
-      const { data, error } = await context.supabase.rpc(rpc, { p_job_id: payload.jobId });
+      // These database functions require auth.uid(); never invoke them with the service-role client.
+      const { data, error } = await context.userSupabase.rpc(rpc, { p_job_id: payload.jobId });
       if (error) return fail(res, error.message || 'Job state could not be updated.', 400);
       return ok(res, { job: data });
     }
     if (action === 'field_event') {
       const guard = requireRole(context, ['provider']); if (guard && !context.isStaff) return fail(res, guard.error, guard.status);
-      const providerId = context.isStaff ? payload.providerId : context.identity.entity_id;
+      if (context.isStaff) return fail(res, 'Provider field events must use the provider session.', 403);
+      const providerId = context.identity?.entity_id;
       const { jobId, assignmentId, eventType, latitude, longitude, accuracyMeters, metadata = {} } = payload;
-      const allowed = new Set(['ASSIGNMENT_VIEWED','EN_ROUTE','ARRIVED','DEPARTED','WORK_STARTED','WORK_PAUSED','WORK_RESUMED','WORK_COMPLETED','CHECKLIST_STARTED','CHECKLIST_COMPLETED','EVIDENCE_ATTACHED','BLOCKED','REWORK_REQUESTED','CLOSEOUT_SUBMITTED','LOCATION_PING']);
-      if (!jobId || !eventType || !allowed.has(eventType)) return fail(res, 'jobId and a supported field event are required.');
-      const { data: job, error: jobError } = await context.supabase.from('dd_jobs').select('id,assigned_to,job_status').eq('id', jobId).single();
-      if (jobError || !job) return fail(res, 'Job not found.', 404);
-      if (!context.isStaff && String(job.assigned_to || '') !== String(providerId)) return fail(res, 'Job is not assigned to this provider.', 403);
+      const allowed = new Set(['ASSIGNMENT_VIEWED','EN_ROUTE','ARRIVED','DEPARTED','WORK_PAUSED','WORK_RESUMED','CHECKLIST_STARTED','CHECKLIST_COMPLETED','EVIDENCE_ATTACHED','BLOCKED','REWORK_REQUESTED','CLOSEOUT_SUBMITTED','LOCATION_PING']);
+      if (!jobId || !assignmentId || !providerId || !eventType || !allowed.has(eventType)) return fail(res, 'jobId, assignmentId, provider identity and a supported field event are required.');
+      const [{ data: job, error: jobError }, assignment] = await Promise.all([
+        context.userSupabase.from('dd_jobs').select('id,job_status').eq('id', jobId).maybeSingle(),
+        getProviderAssignmentForAction(context.userSupabase, { assignmentId, jobId, providerId })
+      ]);
+      if (jobError || !job) return fail(res, 'Job not found or outside this provider account.', 404);
+      const allowedAssignmentStates = eventType === 'ASSIGNMENT_VIEWED' ? ['OFFERED', 'ACCEPTED'] : ['ACCEPTED'];
+      if (!isProviderAssignmentValid(assignment, { jobId, providerId, allowedStatuses: allowedAssignmentStates })) {
+        return fail(res, 'An active assignment for this provider is required for the field event.', 403);
+      }
+      if (!isProviderFieldEventAllowed(eventType, job.job_status)) {
+        return fail(res, 'This field event is not allowed in the current job state. Use the governed start/completion actions for lifecycle transitions.', 409);
+      }
+      // These field tables are intentionally service-role-only. The authenticated
+      // assignment and job checks above are the API authorization boundary.
       const { data: event, error: eventError } = await context.supabase.from('dd_provider_field_events').insert({
-        provider_id: providerId, job_id: jobId, assignment_id: assignmentId || null, event_type: eventType,
+        provider_id: providerId, job_id: jobId, assignment_id: assignmentId, event_type: eventType,
         latitude: latitude == null ? null : Number(latitude), longitude: longitude == null ? null : Number(longitude),
         accuracy_meters: accuracyMeters == null ? null : Number(accuracyMeters), source: 'DANI_FIELD', metadata
       }).select().single();
       if (eventError) throw eventError;
 
       const now = new Date().toISOString();
-      if (eventType === 'WORK_STARTED') {
-        const { data: openEntry } = await context.supabase.from('dd_provider_time_entries').select('id').eq('provider_id', providerId).eq('job_id', jobId).in('entry_status',['OPEN','PAUSED']).limit(1).maybeSingle();
-        if (!openEntry) {
-          await context.supabase.from('dd_provider_time_entries').insert({
-            provider_id: providerId, job_id: jobId, assignment_id: assignmentId || null, time_type: 'ON_SITE',
-            entry_status: 'OPEN', started_at: now,
-            start_latitude: latitude == null ? null : Number(latitude), start_longitude: longitude == null ? null : Number(longitude),
-            start_accuracy_meters: accuracyMeters == null ? null : Number(accuracyMeters), source: 'DANI_FIELD'
-          });
+      if (eventType === 'WORK_PAUSED' || eventType === 'WORK_RESUMED') {
+        const currentStatus = eventType === 'WORK_PAUSED' ? 'OPEN' : 'PAUSED';
+        const nextStatus = eventType === 'WORK_PAUSED' ? 'PAUSED' : 'OPEN';
+        const { data: entry, error: entryError } = await context.supabase.from('dd_provider_time_entries')
+          .select('id').eq('provider_id', providerId).eq('job_id', jobId).eq('assignment_id', assignmentId)
+          .eq('entry_status', currentStatus).order('started_at', { ascending: false }).limit(1).maybeSingle();
+        if (entryError) throw entryError;
+        if (entry) {
+          const { error: updateError } = await context.supabase.from('dd_provider_time_entries')
+            .update({ entry_status: nextStatus, updated_at: now }).eq('id', entry.id);
+          if (updateError) throw updateError;
         }
-        await context.supabase.from('dd_jobs').update({ job_status: 'in_progress' }).eq('id', jobId);
-      } else if (eventType === 'WORK_PAUSED') {
-        const { data: entry } = await context.supabase.from('dd_provider_time_entries').select('id').eq('provider_id', providerId).eq('job_id', jobId).eq('entry_status','OPEN').order('started_at',{ascending:false}).limit(1).maybeSingle();
-        if (entry) await context.supabase.from('dd_provider_time_entries').update({ entry_status:'PAUSED', updated_at:now }).eq('id', entry.id);
-      } else if (eventType === 'WORK_RESUMED') {
-        const { data: entry } = await context.supabase.from('dd_provider_time_entries').select('id').eq('provider_id', providerId).eq('job_id', jobId).eq('entry_status','PAUSED').order('started_at',{ascending:false}).limit(1).maybeSingle();
-        if (entry) await context.supabase.from('dd_provider_time_entries').update({ entry_status:'OPEN', updated_at:now }).eq('id', entry.id);
-      } else if (eventType === 'WORK_COMPLETED') {
-        const { data: entries } = await context.supabase.from('dd_provider_time_entries').select('id,entry_status').eq('provider_id', providerId).eq('job_id', jobId).in('entry_status',['OPEN','PAUSED']);
-        for (const entry of entries || []) await context.supabase.from('dd_provider_time_entries').update({
-          entry_status:'CLOSED', ended_at:now, end_latitude: latitude == null ? null : Number(latitude),
-          end_longitude: longitude == null ? null : Number(longitude), end_accuracy_meters: accuracyMeters == null ? null : Number(accuracyMeters),
-          updated_at:now
-        }).eq('id', entry.id);
       }
       return ok(res, { fieldEvent: event });
     }
     if (action === 'assignment_response') {
       const guard = requireRole(context, ['provider']); if (guard && !context.isStaff) return fail(res, guard.error, guard.status);
-      const providerId = context.isStaff ? payload.providerId : context.identity.entity_id;
+      if (context.isStaff) return fail(res, 'Assignment responses must use the provider session.', 403);
+      const providerId = context.identity?.entity_id;
       const { assignmentId, decision, reason } = payload;
-      if (!assignmentId || !['ACCEPT', 'REJECT'].includes(decision)) return fail(res, 'assignmentId and ACCEPT/REJECT are required.');
-      const { data: assignment, error: fetchError } = await context.supabase.from('dd_job_assignments').select('*').eq('id', assignmentId).eq('provider_id', providerId).single();
+      if (!providerId || !assignmentId || !['ACCEPT', 'REJECT'].includes(decision)) return fail(res, 'A provider identity, assignmentId and ACCEPT/REJECT decision are required.');
+      // The canonical RPC binds the response to auth.uid(), the provider identity,
+      // and offer expiry. The service-role client must not write this transition.
+      const { error: responseError } = await context.userSupabase.rpc('dd_respond_to_my_offer', {
+        p_assignment_id: assignmentId,
+        p_accept: decision === 'ACCEPT',
+        p_reason: reason || null,
+      });
+      if (responseError) return fail(res, responseError.message || 'Assignment response was not accepted.', 409);
+      const { data: assignment, error: fetchError } = await context.supabase.from('dd_job_assignments')
+        .select('id, job_id, provider_id, assignment_status, offer_expires_at')
+        .eq('id', assignmentId).eq('provider_id', providerId).maybeSingle();
       if (fetchError || !assignment) return fail(res, 'Assignment not found or unauthorized.', 404);
-      if (assignment.assignment_status !== 'OFFERED') return fail(res, `Assignment is already ${assignment.assignment_status}.`, 409);
-      const next = decision === 'ACCEPT' ? { assignment_status: 'ACCEPTED', accepted_at: new Date().toISOString() } : { assignment_status: 'REJECTED', rejected_at: new Date().toISOString(), rejection_reason: reason || null };
-      const { error: updateError } = await context.supabase.from('dd_job_assignments').update(next).eq('id', assignmentId).eq('assignment_status', 'OFFERED');
-      if (updateError) throw updateError;
-      await context.supabase.from('dd_dispatch_events').insert({ job_id: assignment.job_id, actor_id: providerId, event_type: `PROVIDER_${decision === 'ACCEPT' ? 'ACCEPTED' : 'REJECTED'}`, description: `Provider ${decision === 'ACCEPT' ? 'accepted' : 'rejected'} assignment ${assignmentId}.`, metadata: { reason: reason || null } });
-      await context.supabase.from('dd_jobs').update({ job_status: decision === 'ACCEPT' ? 'SCHEDULED' : 'DISPATCH_REVIEW', assigned_to: decision === 'ACCEPT' ? providerId : null }).eq('id', assignment.job_id);
-      if (decision === 'REJECT') {
-        // A decline is not the end of dispatch -- automatically re-run the routing resolver
-        // for the same job so it offers to the next eligible provider (the rejecting org is
-        // excluded by dd_route_work_order itself). If nobody else is eligible, the job stays
-        // in DISPATCH_REVIEW above for staff to handle manually.
-        const { data: routed, error: routeError } = await context.supabase.rpc('dd_route_work_order', { p_job_id: assignment.job_id });
-        const routeResult = routed?.[0];
-        if (!routeError && routeResult?.offer_status === 'OFFERED') {
-          await context.supabase.from('dd_jobs').update({ job_status: 'ASSIGNMENT_OFFERED' }).eq('id', assignment.job_id);
-        }
+      const assignmentStatus = String(assignment.assignment_status || '').toUpperCase();
+      if (!['ACCEPTED', 'REJECTED'].includes(assignmentStatus) || assignmentStatus !== (decision === 'ACCEPT' ? 'ACCEPTED' : 'REJECTED')) {
+        return fail(res, 'This offer has expired or is no longer active. Refresh your assignments.', 409);
       }
-      return ok(res, { assignmentStatus: next.assignment_status });
+      const { error: dispatchEventError } = await context.supabase.from('dd_dispatch_events').insert({
+        job_id: assignment.job_id,
+        actor_id: providerId,
+        event_type: `PROVIDER_${decision === 'ACCEPT' ? 'ACCEPTED' : 'REJECTED'}`,
+        description: `Provider ${decision === 'ACCEPT' ? 'accepted' : 'rejected'} assignment ${assignmentId}.`,
+        metadata: { reason: reason || null }
+      });
+      if (dispatchEventError) throw dispatchEventError;
+      if (decision === 'ACCEPT') return ok(res, { assignmentStatus });
+      const { error: jobUpdateError } = await context.supabase.from('dd_jobs')
+        .update({ job_status: 'DISPATCH_REVIEW', assigned_to: null }).eq('id', assignment.job_id);
+      if (jobUpdateError) throw jobUpdateError;
+      // A decline is not the end of dispatch -- reuse the existing routing resolver.
+      const { data: routed, error: routeError } = await context.supabase.rpc('dd_route_work_order', { p_job_id: assignment.job_id });
+      const routeResult = routed?.[0];
+      if (!routeError && routeResult?.offer_status === 'OFFERED') {
+        const { error: routeStatusError } = await context.supabase.from('dd_jobs')
+          .update({ job_status: 'ASSIGNMENT_OFFERED' }).eq('id', assignment.job_id);
+        if (routeStatusError) throw routeStatusError;
+      }
+      return ok(res, { assignmentStatus });
     }
     if (action === 'task_update') {
       const guard = requireRole(context, ['provider']); if (guard && !context.isStaff) return fail(res, guard.error, guard.status);
+      if (context.isStaff) return fail(res, 'Task updates must use the provider session.', 403);
       const { taskId, status, note, evidenceRef } = payload;
-      if (!taskId || !status) return fail(res, 'taskId and status are required.');
+      const nextStatus = String(status || '').toUpperCase();
+      if (!taskId || !nextStatus) return fail(res, 'taskId and status are required.');
       const allowed = new Set(['PENDING', 'IN_PROGRESS', 'COMPLETED', 'BLOCKED', 'SKIPPED']);
-      if (!allowed.has(status)) return fail(res, 'Unsupported task status.');
-      const { data: task, error: taskError } = await context.supabase.from('dd_job_tasks').select('*, dd_jobs(assigned_to, job_status)').eq('id', taskId).single();
-      if (taskError || !task) return fail(res, 'Task not found.', 404);
-      if (!context.isStaff && String(task.dd_jobs?.assigned_to || '') !== String(context.identity.entity_id)) return fail(res, 'Task is not assigned to this provider.', 403);
-      if (['BLOCKED', 'SKIPPED'].includes(status) && !note) return fail(res, 'A field note is required when blocking or skipping work.');
-      if (status === 'COMPLETED' && task.evidence_required && !evidenceRef) return fail(res, 'Required evidence must be attached before completing this task.');
-      const update = { status, notes: note || task.notes || null, updated_at: new Date().toISOString() };
-      if (status === 'COMPLETED') update.completed_at = new Date().toISOString();
+      if (!allowed.has(nextStatus)) return fail(res, 'Unsupported task status.');
+      const { data: task, error: taskError } = await context.userSupabase.from('dd_job_tasks')
+        .select('id, job_id, status, notes, evidence_required, dd_jobs(job_status)')
+        .eq('id', taskId).maybeSingle();
+      if (taskError || !task) return fail(res, 'Task not found or not assigned to this provider.', 404);
+      if (!isProviderTaskMutationAllowed(task.dd_jobs?.job_status)) return fail(res, 'Tasks can only be changed during active field work or governed rework.', 409);
+      if (['BLOCKED', 'SKIPPED'].includes(nextStatus) && !note) return fail(res, 'A field note is required when blocking or skipping work.');
+      if (nextStatus === 'COMPLETED' && task.evidence_required && !evidenceRef) return fail(res, 'Required evidence must be attached before completing this task.');
+      if (evidenceRef) {
+        const { data: evidence, error: evidenceError } = await context.userSupabase.from('dd_job_evidence')
+          .select('id').eq('job_id', task.job_id).eq('task_id', taskId).eq('storage_url', evidenceRef).maybeSingle();
+        if (evidenceError) throw evidenceError;
+        if (!evidence) return fail(res, 'The referenced evidence is not attached to this task.', 403);
+      }
+      const update = { status: nextStatus, notes: note || task.notes || null, updated_at: new Date().toISOString() };
+      if (nextStatus === 'COMPLETED') {
+        update.completed_at = new Date().toISOString();
+        update.completed_by = context.user.id;
+      }
       if (evidenceRef) update.evidence_ref = evidenceRef;
-      const { error } = await context.supabase.from('dd_job_tasks').update(update).eq('id', taskId); if (error) throw error;
-      return ok(res, { taskStatus: status });
+      const { data: updated, error } = await context.userSupabase.from('dd_job_tasks')
+        .update(update).eq('id', taskId).select('id, status').maybeSingle();
+      if (error) throw error;
+      if (!updated) return fail(res, 'Task update was blocked by the current assignment or job state.', 409);
+      return ok(res, { taskStatus: nextStatus });
     }
     if (action === 'change_order_decision') {
       const guard = requireRole(context, ['customer', 'resident', 'property_manager', 'procurement']); if (guard && !context.isStaff) return fail(res, guard.error, guard.status);
@@ -1447,17 +1535,56 @@ export default async function handler(req, res) {
       const guard = requireRole(context, ['provider']); if (guard && !context.isStaff) return fail(res, guard.error, guard.status);
       const { jobId, taskId, fileName, contentType, evidenceType = 'FIELD_PHOTO', fileMetadata = {} } = payload;
       if (!jobId || !fileName) return fail(res, 'jobId and fileName are required.');
-      if (!context.isStaff) { const { data: job } = await context.supabase.from('dd_jobs').select('assigned_to').eq('id', jobId).single(); if (!job || String(job.assigned_to || '') !== String(context.identity.entity_id)) return fail(res, 'Job is not assigned to this provider.', 403); }
-      const safeName = String(fileName).replace(/[^a-zA-Z0-9._-]/g, '_'); const actor = context.isStaff ? context.user.id : context.identity.entity_id; const path = `${jobId}/${actor}/${Date.now()}-${safeName}`;
-      const { data, error } = await context.supabase.storage.from('dd-job-evidence').createSignedUploadUrl(path); if (error) throw error;
+      let actor = context.isStaff ? context.user.id : context.identity?.entity_id;
+      if (!actor) return fail(res, 'Provider identity is required.', 403);
+      if (!context.isStaff) {
+        const [{ data: job, error: jobError }, assignment] = await Promise.all([
+          context.userSupabase.from('dd_jobs').select('id, job_status').eq('id', jobId).maybeSingle(),
+          getAcceptedProviderAssignmentForJob(context.userSupabase, { jobId, providerId: actor })
+        ]);
+        if (jobError || !job) return fail(res, 'Job not found or outside this provider account.', 404);
+        if (!isProviderAssignmentValid(assignment, { jobId, providerId: actor })) return fail(res, 'An accepted assignment is required before attaching evidence.', 403);
+        if (!isProviderTaskMutationAllowed(job.job_status)) return fail(res, 'Evidence can only be attached during active field work or governed rework.', 409);
+      }
+      if (taskId) {
+        const taskClient = context.isStaff ? context.supabase : context.userSupabase;
+        const { data: task, error: taskError } = await taskClient.from('dd_job_tasks').select('id').eq('id', taskId).eq('job_id', jobId).maybeSingle();
+        if (taskError) throw taskError;
+        if (!task) return fail(res, 'The evidence task does not belong to this job or provider assignment.', 403);
+      }
+      const safeName = String(fileName).replace(/[^a-zA-Z0-9._-]/g, '_');
+      const path = `${jobId}/${actor}/${Date.now()}-${safeName}`;
+      const { data, error } = await context.supabase.storage.from('dd-job-evidence').createSignedUploadUrl(path);
+      if (error) throw error;
       return ok(res, { path, token: data.token, contentType: contentType || 'application/octet-stream', finalizePayload: { jobId, taskId: taskId || null, evidenceType, fileMetadata, storageUrl: path, providerId: actor } });
     }
     if (action === 'finalize_evidence') {
       const guard = requireRole(context, ['provider']); if (guard && !context.isStaff) return fail(res, guard.error, guard.status);
-      const { jobId, taskId, storageUrl, evidenceType = 'FIELD_PHOTO', fileMetadata = {} } = payload; if (!jobId || !storageUrl) return fail(res, 'jobId and storageUrl are required.');
-      const providerId = context.isStaff ? payload.providerId : context.identity.entity_id; if (!providerId) return fail(res, 'Provider identity is required.');
-      if (!context.isStaff) { const { data: job } = await context.supabase.from('dd_jobs').select('assigned_to').eq('id', jobId).single(); if (!job || String(job.assigned_to || '') !== String(providerId)) return fail(res, 'Job is not assigned to this provider.', 403); }
-      const { data: evidence, error } = await context.supabase.from('dd_job_evidence').insert({ job_id: jobId, task_id: taskId || null, provider_id: providerId, evidence_type: evidenceType, storage_url: storageUrl, file_metadata: fileMetadata }).select().single(); if (error) throw error;
+      const { jobId, taskId, storageUrl, evidenceType = 'FIELD_PHOTO', fileMetadata = {} } = payload;
+      if (!jobId || !storageUrl) return fail(res, 'jobId and storageUrl are required.');
+      const providerId = context.isStaff ? payload.providerId : context.identity?.entity_id;
+      if (!providerId) return fail(res, 'Provider identity is required.', 403);
+      let evidenceClient = context.supabase;
+      if (!context.isStaff) {
+        const [{ data: job, error: jobError }, assignment] = await Promise.all([
+          context.userSupabase.from('dd_jobs').select('id, job_status').eq('id', jobId).maybeSingle(),
+          getAcceptedProviderAssignmentForJob(context.userSupabase, { jobId, providerId })
+        ]);
+        if (jobError || !job) return fail(res, 'Job not found or outside this provider account.', 404);
+        if (!isProviderAssignmentValid(assignment, { jobId, providerId })) return fail(res, 'An accepted assignment is required before evidence can be finalized.', 403);
+        if (!isProviderTaskMutationAllowed(job.job_status)) return fail(res, 'Evidence can only be finalized during active field work or governed rework.', 409);
+        if (!String(storageUrl).startsWith(`${jobId}/${providerId}/`)) return fail(res, 'Evidence upload path is outside this provider job scope.', 403);
+        evidenceClient = context.userSupabase;
+      }
+      if (taskId) {
+        const { data: task, error: taskError } = await evidenceClient.from('dd_job_tasks').select('id').eq('id', taskId).eq('job_id', jobId).maybeSingle();
+        if (taskError) throw taskError;
+        if (!task) return fail(res, 'The evidence task does not belong to this job or provider assignment.', 403);
+      }
+      const { data: evidence, error } = await evidenceClient.from('dd_job_evidence')
+        .insert({ job_id: jobId, task_id: taskId || null, provider_id: providerId, evidence_type: evidenceType, storage_url: storageUrl, file_metadata: fileMetadata })
+        .select().single();
+      if (error) throw error;
       return ok(res, { evidence });
     }
     if (action === 'send_message') {
@@ -1494,5 +1621,5 @@ export default async function handler(req, res) {
       return ok(res, { notificationPreferences: data });
     }
     return fail(res, `Unknown portal action: ${action}`);
-  } catch (error) { captureServerException(error,{route:'/api/portal-operations',stage:'portal_operation'}); await flushServerSentry(); console.error('Portal operations error:', error); return fail(res, 'Operational request failed.', 500); }
+  } catch (error) { if(error instanceof QuoteScopeError) return fail(res,error.message,error.status); captureServerException(error,{route:'/api/portal-operations',stage:'portal_operation'}); await flushServerSentry(); console.error('Portal operations error:', error); return fail(res, 'Operational request failed.', 500); }
 }

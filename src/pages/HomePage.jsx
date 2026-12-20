@@ -1,164 +1,118 @@
-/* eslint-disable */
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { Helmet } from 'react-helmet-async';
-import { ArrowRight, Briefcase, Building2, CheckCircle2, FileText, Home, Landmark, MapPin, Store } from 'lucide-react';
-import { getFamilyVisuals } from '../data/serviceVisuals2026.js';
+import { ArrowRight, Home, Building2, MapPin, Briefcase, Landmark, Mail } from 'lucide-react';
+import { siteConfig } from '../data/siteConfig';
+import './HomePage.css';
 
 const audiences = [
-  { icon: Home, title: 'Residents', body: 'Household support, organization, errands, laundry, pet care, home watch and concierge help.', href: '/catalog?audience=residents', image: 'Home & Cleaning' },
-  { icon: Building2, title: 'Property Teams', body: 'Turn support, field coordination, documentation, readiness work, resident programs and recurring operations.', href: '/services/property', image: 'Property, Facilities & Field Operations' },
-  { icon: MapPin, title: 'Real Estate', body: 'Listing readiness, transaction support, field verification, closing logistics and client experience support.', href: '/real-estate', image: 'Real Estate & Closing Support' },
-  { icon: Briefcase, title: 'Businesses', body: 'Administrative, digital, workplace, logistics, creative and operational support for growing teams.', href: '/services/business-solutions', image: 'Administrative & Business Operations' },
-  { icon: Landmark, title: 'Government + Institutions', body: 'Procurement-oriented facilities, administrative, logistics, documentation, supply and field support.', href: '/industries/government', image: 'Government & Institutional Procurement' },
+  { icon: Home, title: 'For your home', description: 'Household help, organization and everyday support.', to: '/catalog?audience=residents', label: 'Residents' },
+  { icon: Building2, title: 'For your properties', description: 'Make-ready, field coordination and property operations.', to: '/services/property', label: 'Property Teams' },
+  { icon: MapPin, title: 'For your clients', description: 'Listing preparation, field support and coordination.', to: '/real-estate', label: 'Real Estate' },
+  { icon: Briefcase, title: 'For your business', description: 'Administrative, creative and operational support.', to: '/services/business-solutions', label: 'Businesses' },
+  { icon: Landmark, title: 'For your organization', description: 'Facilities, logistics and procurement inquiries.', to: '/industries/government', label: 'Government + Institutions' },
 ];
 
-const capabilities = [
-  [Briefcase, 'Administrative & digital operations', 'Remote-friendly support that keeps the work behind the work moving.'],
-  [MapPin, 'Logistics & field execution', 'Dispatchable pickup, delivery, sourcing, verification and on-the-ground support.'],
-  [MapPin, 'Events & experiences', 'Planning, setup, production, guest support, community programming and closeout.'],
-  [Store, 'Creative & production', 'Design, apparel, signage, print, content, media and branded assets.'],
-  [FileText, 'Documents & coordination', 'Structured document, records, coordination and operational support within approved scope.'],
-  [MapPin, 'Growth & relationship support', 'Prospecting, partnership development, referral support and commercial operations.'],
-];
-
-const process = [
-  ['01', 'Tell us what is happening', 'You do not have to know the exact service name. Start with the need, problem or outcome.'],
-  ['02', 'We route the work', 'DANI matches the request to the appropriate service, quote path, channel and fulfillment requirements.'],
-  ['03', 'Confirm the scope', 'Straightforward services move through governed pricing; variable or larger work can move through a documented quote or proposal.'],
-  ['04', 'Get it handled', 'We coordinate the approved work, provide updates, collect evidence where needed and close the loop.'],
-];
+const inquiryEmail = 'mailto:' + siteConfig.emails.admin + '?subject=' + encodeURIComponent('Service inquiry — DANI DECLARES');
 
 export default function HomePage() {
   return (
-    <div className="min-h-screen bg-[#fbf8f1] text-[#24151a]">
+    <div className="dd-customer-home">
       <Helmet>
-        <title>DANI DECLARES LLC | More Gets Handled</title>
-        <meta name="description" content="DANI DECLARES helps residents, property teams, real estate professionals, businesses and institutions get work handled across operations, logistics, events, creative production and field support." />
+        <title>DANI DECLARES LLC | Home, Property & Business Support in Atlanta</title>
+        <meta name="description" content="DANI DECLARES helps residents, property teams, real estate professionals, businesses and institutions scope and coordinate home, administrative, field and operational support." />
       </Helmet>
 
-      <section className="relative overflow-hidden bg-[#45141d] text-white">
-        <div className="absolute inset-0 opacity-20" style={{backgroundImage:'radial-gradient(circle at 20% 20%, rgba(201,164,92,.6), transparent 35%), radial-gradient(circle at 80% 70%, rgba(201,164,92,.25), transparent 30%)'}} />
-        <div className="relative max-w-7xl mx-auto px-5 sm:px-8 py-20 md:py-28 grid lg:grid-cols-[1.15fr_.85fr] gap-12 items-end">
-          <div>
-            <p className="text-[#e5d2a5] text-xs font-black uppercase tracking-[.22em]">DANI DECLARES • OPERATIONS • EXECUTION • SUPPORT</p>
-            <h1 className="mt-5 max-w-5xl text-5xl sm:text-6xl md:text-7xl font-black leading-[.95]">
-              More work handled.
-              <span className="block text-[#d9b65a]">Less on your plate.</span>
-            </h1>
-            <p className="mt-7 max-w-3xl text-lg md:text-xl leading-relaxed text-white/80">
-              One place to start when home, property, business, real estate, events, logistics or field work needs to move from “someone needs to handle this” to a clear next step.
-            </p>
-            <div className="mt-9 flex flex-col sm:flex-row gap-3">
-              <Link to="/request-service" className="inline-flex items-center justify-center rounded-xl bg-[#c9a45c] px-7 py-4 text-[#45141d] font-black">
-                Tell us what you need <ArrowRight className="ml-2 w-5 h-5" />
-              </Link>
-              <Link to="/solutions" className="inline-flex items-center justify-center rounded-xl border border-white/30 px-7 py-4 text-white font-black">
-                See how DANI helps
-              </Link>
+      <section className="dd-ch-hero" aria-labelledby="dd-ch-title">
+        <div className="dd-ch-wrap dd-ch-hero-grid">
+          <div className="dd-ch-hero-copy">
+            <p className="dd-ch-kicker">Atlanta area · Home, property &amp; business</p>
+            <h1 id="dd-ch-title">More work handled.<br />Less on your plate.</h1>
+            <p className="dd-ch-lede">From getting a property ready to organizing your business, DANI helps you scope and coordinate the work that needs to get done.</p>
+            <div className="dd-ch-actions">
+              <a className="dd-ch-button" href={inquiryEmail}>Email your request <Mail size={19} aria-hidden="true" /></a>
+              <Link className="dd-ch-text-link" to="/request-service">Online request form <ArrowRight size={18} aria-hidden="true" /></Link>
             </div>
+            <p className="dd-ch-note">Contact us at {siteConfig.emails.admin} or call {siteConfig.phoneNumbers.public.display}. We confirm scope, availability and quote before work begins.</p>
           </div>
-
-          <div className="rounded-3xl border border-white/15 bg-white/8 p-7 md:p-8 backdrop-blur">
-            <p className="text-[#e5d2a5] text-xs font-black uppercase tracking-[.18em]">One accountable starting point</p>
-            <h2 className="mt-3 text-3xl font-black text-white">Home. Property. Business. Real estate. Institutions.</h2>
-            <p className="mt-4 text-white/70 leading-relaxed">
-              Different customers need different solutions. The experience stays simple: explain the need, get the right path, confirm the scope, and move forward.
-            </p>
-            <div className="mt-6 grid grid-cols-2 gap-3">
-              {['Resident support','Field execution','Business operations','Creative + events'].map(item => (
-                <div key={item} className="rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-sm font-bold text-white/85">{item}</div>
-              ))}
-            </div>
-          </div>
+          <figure className="dd-ch-hero-photo">
+            <img src="/images/dani-batch/pexels-pavel-danilyuk-7937734.jpg" alt="Professionals planning work together" fetchPriority="high" />
+            <figcaption>Illustrative photography of service settings, not DANI staff or past client projects.</figcaption>
+          </figure>
         </div>
       </section>
 
-      <section className="max-w-7xl mx-auto px-5 sm:px-8 py-16 md:py-20">
-        <div className="max-w-3xl">
-          <p className="text-[#a17a2a] text-xs font-black uppercase tracking-[.18em]">Who we serve</p>
-          <h2 className="mt-3 text-3xl sm:text-4xl font-black text-[#45141d]">Start with who you are and what you need handled.</h2>
-          <p className="mt-4 text-[#6e6264] text-lg">DANI keeps the internal complexity behind the scenes so the front door stays clear.</p>
-        </div>
-
-        <div className="mt-10 grid md:grid-cols-2 xl:grid-cols-5 gap-5">
-          {audiences.map(({icon: Icon, title, body, href, image}) => {
-            const visual = getFamilyVisuals(image)[0];
-            return (
-              <Link key={title} to={href} className="group rounded-3xl overflow-hidden bg-white border border-[#ead9b3] shadow-sm hover:-translate-y-1 hover:shadow-lg transition-all">
-                <div className="relative h-40 overflow-hidden bg-[#efe2ca]">
-                  <img src={visual?.imageUrl || '/dd-monogram.svg'} alt={visual?.altText || title} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" loading="lazy" />
-                  <div className="absolute inset-0 bg-gradient-to-t from-[#45141d]/75 to-transparent" />
-                  <div className="absolute left-4 bottom-4 flex items-center gap-2 text-white">
-                    <div className="rounded-xl bg-white/90 p-2"><Icon className="w-5 h-5 text-[#6b1f2b]" /></div>
-                    <span className="font-black">{title}</span>
-                  </div>
-                </div>
-                <div className="p-6">
-                  <p className="text-sm leading-relaxed text-[#6e6264]">{body}</p>
-                  <span className="mt-5 inline-flex items-center text-sm font-black text-[#6b1f2b]">Explore <ArrowRight className="ml-2 w-4 h-4" /></span>
-                </div>
-              </Link>
-            );
-          })}
-        </div>
-      </section>
-
-      <section className="bg-[#f2eadc] border-y border-[#e1d2b5]">
-        <div className="max-w-7xl mx-auto px-5 sm:px-8 py-16 md:py-20">
-          <div className="max-w-3xl">
-            <p className="text-[#a17a2a] text-xs font-black uppercase tracking-[.18em]">What DANI can coordinate</p>
-            <h2 className="mt-3 text-3xl sm:text-4xl font-black text-[#45141d]">A broad service portfolio without a complicated buying experience.</h2>
+      <section className="dd-ch-audience" aria-labelledby="dd-ch-audience-title">
+        <div className="dd-ch-wrap">
+          <div className="dd-ch-section-head">
+            <div><p className="dd-ch-kicker">Find your starting point</p><h2 id="dd-ch-audience-title">What can we take off your list?</h2></div>
+            <Link className="dd-ch-text-link" to="/catalog">Browse the full catalog <ArrowRight size={18} aria-hidden="true" /></Link>
           </div>
-          <div className="mt-10 grid md:grid-cols-2 lg:grid-cols-3 gap-5">
-            {capabilities.map(([Icon, title, body]) => (
-              <div key={title} className="rounded-2xl bg-white border border-[#ead9b3] p-6">
-                <Icon className="w-6 h-6 text-[#8e661e]" />
-                <h3 className="mt-4 text-xl font-black text-[#45141d]">{title}</h3>
-                <p className="mt-2 text-sm leading-relaxed text-[#6e6264]">{body}</p>
-              </div>
+          <div className="dd-ch-audience-list">
+            {audiences.map(({icon: Icon, title, description, to, label}) => (
+              <Link className="dd-ch-audience-link" key={label} to={to}>
+                <span className="dd-ch-audience-icon"><Icon size={24} strokeWidth={1.6} aria-hidden="true" /></span>
+                <span className="dd-ch-audience-copy"><span className="dd-ch-audience-label">{label}</span><strong>{title}</strong><span>{description}</span></span>
+                <ArrowRight size={19} className="dd-ch-audience-arrow" aria-hidden="true" />
+              </Link>
             ))}
           </div>
-          <div className="mt-8">
-            <Link to="/catalog" className="inline-flex items-center rounded-xl bg-[#6b1f2b] px-6 py-4 text-white font-black">Browse the full service catalog <ArrowRight className="ml-2 w-5 h-5" /></Link>
+          <figure className="dd-ch-examples">
+            <div>
+              <img src="/images/dani-batch/pexels-rdne-5591641.jpg" alt="Organizing household storage" loading="lazy" />
+              <img src="/images/dani-batch/pexels-rdne-8293769.jpg" alt="Field professional documenting property conditions" loading="lazy" />
+              <img src="/images/dani-batch/pexels-thirdman-8469939.jpg" alt="People enjoying an event together" loading="lazy" />
+            </div>
+            <figcaption>Illustrative photography of service settings, not DANI staff or past client projects.</figcaption>
+          </figure>
+          <div className="dd-ch-discover">
+            <Link to="/packages">Need several things handled? <strong>Define a package scope</strong> <ArrowRight size={16} aria-hidden="true" /></Link>
+            <Link to="/shop">Looking for products or downloads? <strong>Visit the DANI shop</strong> <ArrowRight size={16} aria-hidden="true" /></Link>
           </div>
         </div>
       </section>
 
-      <section className="max-w-6xl mx-auto px-5 sm:px-8 py-16 md:py-20">
-        <div className="max-w-3xl">
-          <p className="text-[#a17a2a] text-xs font-black uppercase tracking-[.18em]">How it works</p>
-          <h2 className="mt-3 text-3xl sm:text-4xl font-black text-[#45141d]">A clear path from “I need help” to “it is handled.”</h2>
-        </div>
-        <div className="mt-10 grid md:grid-cols-2 xl:grid-cols-4 gap-5">
-          {process.map(([number, title, body]) => (
-            <div key={number} className="rounded-2xl bg-white border border-[#ead9b3] p-6">
-              <div className="text-3xl font-black text-[#c9a45c]">{number}</div>
-              <h3 className="mt-4 text-xl font-black text-[#45141d]">{title}</h3>
-              <p className="mt-2 text-sm leading-relaxed text-[#6e6264]">{body}</p>
-            </div>
-          ))}
+      <section className="dd-ch-process" aria-labelledby="dd-ch-process-title">
+        <div className="dd-ch-wrap">
+          <p className="dd-ch-kicker">We handle the execution</p>
+          <h2 id="dd-ch-process-title">Start with the need, not the service name.</h2>
+          <div className="dd-ch-steps">
+            <div><span>01</span><h3>Tell us your need</h3><p>Describe the outcome, timing and location.</p></div>
+            <div><span>02</span><h3>Confirm your scope</h3><p>We review the work, eligibility and availability with you.</p></div>
+            <div><span>03</span><h3>Get it handled</h3><p>Once the quote and terms are approved, we coordinate the agreed work.</p></div>
+          </div>
         </div>
       </section>
 
-      <section className="bg-[#45141d] text-white">
-        <div className="max-w-6xl mx-auto px-5 sm:px-8 py-16 md:py-20">
-          <div className="grid md:grid-cols-3 gap-6 items-stretch">
-            <div className="md:col-span-2">
-              <p className="text-[#e5d2a5] text-xs font-black uppercase tracking-[.18em]">More gets handled</p>
-              <h2 className="mt-3 text-3xl sm:text-4xl font-black text-white">Tell us the work sitting on your plate.</h2>
-              <p className="mt-4 text-white/75 text-lg leading-relaxed max-w-2xl">
-                We will help identify the appropriate DANI path—whether that means a direct service, a quote, a project, a recurring program or a procurement conversation.
-              </p>
-            </div>
-            <div className="rounded-2xl bg-white/8 border border-white/15 p-6 flex flex-col justify-between">
-              <div>
-                <p className="text-sm text-white/60">Ready to start?</p>
-                <p className="mt-2 text-xl font-black">Describe the outcome.</p>
-              </div>
-              <Link to="/request-service" className="mt-6 inline-flex items-center justify-center rounded-xl bg-[#c9a45c] px-5 py-4 text-[#45141d] font-black">Start a request <ArrowRight className="ml-2 w-5 h-5" /></Link>
-            </div>
+      <section id="holiday-2026" className="dd-ch-seasonal" aria-labelledby="dd-ch-season-title">
+        <div className="dd-ch-wrap">
+          <p className="dd-ch-kicker">Holiday 2026 · Two distinct ways to connect</p>
+          <h2 id="dd-ch-season-title">Seasonal help. Community connection.</h2>
+          <div className="dd-ch-season-grid">
+            <article>
+              <p className="dd-ch-kicker">Holiday services &amp; products</p>
+              <h3>Finish the year with less on your list.</h3>
+              <p>Ask about holiday takedown, post-event resets and year-end administrative support. Availability and scope are confirmed before booking.</p>
+              <Link className="dd-ch-text-link" to="/request-service">Ask about seasonal work <ArrowRight size={18} aria-hidden="true" /></Link>
+              <div className="dd-ch-season-links"><Link to="/catalog">Explore services</Link><Link to="/shop">Shop DANI</Link></div>
+            </article>
+            <article>
+              <p className="dd-ch-kicker">Holiday Mission · Community participation</p>
+              <h3>Your Skills. Someone's Next Step.</h3>
+              <p>Families, volunteers, businesses and organizations can privately express interest or offer skills, resources and introductions. Participation does not require a purchase or donation. This is not a guarantee of aid, funding or housing placement.</p>
+              <Link className="dd-ch-text-link" to="/holiday/community">Explore the Holiday Mission <ArrowRight size={18} aria-hidden="true" /></Link>
+              <details className="dd-ch-mission-invitation">
+                <summary>View the approved Holiday Mission invitation</summary>
+                <figure><img src="https://cdn.shopify.com/s/files/1/0763/0825/0763/files/DANI_Holiday_Mission_Contributor_Flyer_2026_Approved.png?v=1794112626" alt="Approved DANI Holiday Mission contributor flyer" loading="lazy" /><figcaption>Approved Holiday Mission invitation</figcaption></figure>
+              </details>
+            </article>
           </div>
+        </div>
+      </section>
+      <section className="dd-ch-close" aria-labelledby="dd-ch-close-title">
+        <div className="dd-ch-wrap dd-ch-close-inner">
+          <div><h2 id="dd-ch-close-title">Let's get the work handled.</h2><p>One conversation to find the right next step.</p></div>
+          <div className="dd-ch-actions"><Link className="dd-ch-button" to="/request-service">Start a request <ArrowRight size={19} aria-hidden="true" /></Link><a className="dd-ch-text-link" href={inquiryEmail}>Email DANI</a></div>
         </div>
       </section>
     </div>

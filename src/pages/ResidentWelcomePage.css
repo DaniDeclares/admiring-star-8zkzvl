@@ -1,0 +1,38 @@
+.dd-resident-entry{background:var(--dd-ivory);color:var(--dd-ink);font-family:var(--dd-font-sans);min-height:100vh}
+.dd-resident-wrap{max-width:1120px;margin:0 auto;padding-left:clamp(16px,4vw,48px);padding-right:clamp(16px,4vw,48px)}
+.dd-resident-hero{padding:clamp(40px,7vw,88px) 0;background:var(--dd-cream);border-bottom:1px solid var(--dd-border-gold)}
+.dd-resident-hero-grid{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:clamp(24px,5vw,64px);align-items:center}
+.dd-resident-eyebrow,.dd-resident-kicker{font-weight:800;font-size:.76rem;letter-spacing:.12em;color:var(--dd-burgundy);margin:0 0 14px}
+.dd-resident-entry h1,.dd-resident-entry h2,.dd-resident-entry h3{color:var(--dd-burgundy);line-height:1.15}
+.dd-resident-entry h1{font-family:var(--dd-font-serif);font-size:clamp(2.25rem,5.6vw,4.5rem);margin:0 0 20px;font-weight:700;letter-spacing:-.025em}
+.dd-resident-lead{font-size:1.1rem;line-height:1.7;max-width:40rem;margin:0 0 24px}
+.dd-resident-actions{display:flex;flex-wrap:wrap;gap:12px}
+.dd-resident-button{display:inline-flex;align-items:center;justify-content:center;gap:9px;border:1px solid var(--dd-burgundy);border-radius:var(--dd-radius-md);padding:14px 18px;font-weight:800;text-decoration:none;min-height:48px;text-align:center}
+.dd-resident-primary{background:var(--dd-burgundy);color:var(--dd-cream)}
+.dd-resident-primary:hover{background:var(--dd-burgundy-deep);color:var(--dd-cream)}
+.dd-resident-secondary{background:var(--dd-cream);color:var(--dd-burgundy)}
+.dd-resident-entry a:focus-visible{outline:3px solid var(--dd-burgundy);outline-offset:4px}
+.dd-resident-note{font-size:.85rem;line-height:1.6;color:var(--dd-muted);margin:16px 0 0}
+.dd-resident-brief{border:1px solid var(--dd-border-gold);border-top:5px solid var(--dd-gold);background:var(--dd-ivory);border-radius:var(--dd-radius-lg);padding:clamp(20px,4vw,32px)}
+.dd-resident-brief>svg{color:var(--dd-burgundy)}
+.dd-resident-brief h2{font-family:var(--dd-font-serif);font-size:1.65rem;margin:12px 0}
+.dd-resident-brief p{line-height:1.6;font-size:.95rem}
+.dd-resident-brief ul{list-style:none;padding:0;margin:22px 0;display:grid;gap:14px}
+.dd-resident-brief li{display:flex;align-items:flex-start;gap:10px;line-height:1.5}
+.dd-resident-brief li svg{flex-shrink:0;margin-top:3px;color:var(--dd-burgundy)}
+.dd-resident-section{padding-top:clamp(34px,6vw,64px);padding-bottom:clamp(28px,5vw,48px)}
+.dd-resident-section h2{font-family:var(--dd-font-serif);font-size:clamp(1.8rem,4vw,2.7rem);margin:0 0 14px}
+.dd-resident-intro{margin:0 0 25px;line-height:1.65;max-width:50rem}
+.dd-resident-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:16px}
+.dd-resident-card{background:var(--dd-cream);border:1px solid var(--dd-border-gold);border-radius:var(--dd-radius-lg);padding:24px;display:flex;flex-direction:column;align-items:flex-start;min-width:0}
+.dd-resident-icon{display:grid;place-items:center;width:46px;height:46px;border:1px solid var(--dd-border-gold);border-radius:var(--dd-radius-md);color:var(--dd-burgundy)}
+.dd-resident-card h3{font-size:1.25rem;margin:18px 0 10px}
+.dd-resident-card p{line-height:1.65;font-size:.95rem;margin:0 0 20px}
+.dd-resident-card-link{display:inline-flex;gap:8px;align-items:center;margin-top:auto;min-height:44px;color:var(--dd-burgundy);font-weight:800;text-decoration:underline;text-underline-offset:4px}
+.dd-resident-process{background:var(--dd-cream);border:1px solid var(--dd-border-gold);border-radius:var(--dd-radius-lg);padding:clamp(22px,4vw,40px)}
+.dd-resident-process ol{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:22px;margin:24px 0;padding-left:24px}
+.dd-resident-process li{padding:0 12px 0 0;line-height:1.55}
+.dd-resident-process li::marker{color:var(--dd-burgundy);font-weight:800}
+.dd-resident-process li strong,.dd-resident-process li span{display:block}
+.dd-resident-process li strong{color:var(--dd-burgundy);margin-bottom:8px}
+@media(max-width:760px){.dd-resident-hero-grid,.dd-resident-process ol{grid-template-columns:1fr}.dd-resident-actions{flex-direction:column;align-items:stretch}.dd-resident-actions .dd-resident-button{width:100%}.dd-resident-process ol{gap:18px}}

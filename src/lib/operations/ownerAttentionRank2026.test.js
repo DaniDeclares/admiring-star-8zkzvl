@@ -7,9 +7,9 @@ describe('ownerAttentionRank2026', () => {
     const rows = [
       item('low-value-p0', 'P0', { state: 'ACTIONABLE_NOW', rank_score: 1007, needs_owner_now: false }),
       item('turn-350', 'P1', { state: 'ACTIONABLE_NOW', rank_score: 1290, needs_owner_now: false }),
-      item('netlify', 'P0', { state: 'OWNER_ONLY', rank_score: 1000, needs_owner_now: true }),
+      item('legacy-hosting-credit', 'P0', { state: 'OWNER_ONLY', rank_score: 1000, needs_owner_now: true }),
     ];
-    expect(ownerAttentionNow(rows).map(r => r.id)).toEqual(['netlify']);
+    expect(ownerAttentionNow(rows).map(r => r.id)).toEqual(['legacy-hosting-credit']);
     expect(ownerAttentionDeferred(rows).map(r => r.id)).toEqual(['turn-350', 'low-value-p0']);
   });
 

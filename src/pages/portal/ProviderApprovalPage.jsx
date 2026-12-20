@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import RequireStaffAuth from '../../components/auth/RequireStaffAuth.jsx';
 import { supabase } from '../../lib/supabaseClient.js';
+import ReplacementProviderResearchPanel from './ReplacementProviderResearchPanel.jsx';
 
 function Gate({ label, ok }) {
   return <span style={{display:'inline-flex',alignItems:'center',gap:6,padding:'5px 9px',borderRadius:999,background:ok?'#edf8ef':'#fff4e5',color:ok?'#276b35':'#8a4b00',fontSize:12,fontWeight:700}}>{ok?'✓':'•'} {label}</span>;
@@ -8,6 +9,8 @@ function Gate({ label, ok }) {
 
 function ProviderApproval() {
   const [applications, setApplications] = useState([]);
+  const [applicationEvidenceReady, setApplicationEvidenceReady] = useState(false);
+  const [applicationRefreshVersion, setApplicationRefreshVersion] = useState(0);
   const [selectedId, setSelectedId] = useState(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -19,13 +22,26 @@ function ProviderApproval() {
   const [contactForm, setContactForm] = useState({});
 
 
-  const load = async () => {
-    setLoading(true); setError('');
+  const load = async ({ background = false } = {}) => {
+    if (!background) setLoading(true);
+    setError('');
     const { data: auth } = await supabase.auth.getSession();
-    if (!auth.session) { setError('Staff session required.'); setLoading(false); return; }
+    if (!auth.session) {
+      setError('Staff session required.');
+      setApplicationEvidenceReady(false);
+      if (!background) setLoading(false);
+      return;
+    }
     const { data: body, error: invokeError } = await supabase.functions.invoke('provider-application-review', { body: { action: 'list' } });
-    if (invokeError || !body?.success) setError(body?.error || invokeError?.message || 'Provider applications could not be loaded.');
-    else { setApplications(body.applications || []); if (!selectedId && body.applications?.[0]) setSelectedId(body.applications[0].id); }
+    if (invokeError || !body?.success) {
+      setError(body?.error || invokeError?.message || 'Provider applications could not be loaded.');
+      setApplicationEvidenceReady(false);
+    } else {
+      setApplications(body.applications || []);
+      setApplicationEvidenceReady(true);
+      setApplicationRefreshVersion(value => value + 1);
+      if (!selectedId && body.applications?.[0]) setSelectedId(body.applications[0].id);
+    }
     // Requirement tables are descriptive reference data, not read by the approval
     // gate itself -- surfacing them here is what makes them an actual hint to
     // staff instead of inert rows nobody ever sees.
@@ -37,7 +53,7 @@ function ProviderApproval() {
     (perSku || []).forEach(r => { if (!bySku.has(r.canonical_sku)) bySku.set(r.canonical_sku, []); bySku.get(r.canonical_sku).push(r); });
     setRequirementsBySku(bySku);
     setRequirementDefs(new Map((defs || []).map(d => [d.requirement_code, d.requirement_name])));
-    setLoading(false);
+    if (!background) setLoading(false);
   };
 
   // load is intentionally a stable local loader; it is also reused after every staff action.
@@ -74,7 +90,7 @@ function ProviderApproval() {
     }
     setEditingContact(false);
     setMessage('Provider application contact details updated.');
-    await load();
+    await load({ background: true });
     setBusy(false);
   };
 
@@ -85,7 +101,7 @@ function ProviderApproval() {
     if (!auth.session) { setBusy(false); setError('Staff session required.'); return; }
     const { data: body, error: invokeError } = await supabase.functions.invoke('provider-application-review', { body: { action, applicationId: selected.id, ...payload } });
     if (invokeError || !body?.success) setError(body?.error || invokeError?.message || 'Provider review action failed.');
-    else { setMessage(action === 'approve_and_activate' ? 'Provider approved and activated.' : 'Review action completed.'); await load(); }
+    else { setMessage(action === 'approve_and_activate' ? 'Provider approved and activated.' : 'Review action completed.'); await load({ background: true }); }
     setBusy(false);
   };
 
@@ -112,7 +128,7 @@ function ProviderApproval() {
     }
     setMessage(failures ? `Authorized ${pending.length - failures} of ${pending.length} capabilities (${failures} failed).` : `Authorized all ${pending.length} pending capabilities.`);
     if (failures) setError('Some capabilities could not be authorized -- check them individually below.');
-    await load();
+    await load({ background: true });
     setBusy(false);
   };
 
@@ -123,6 +139,7 @@ function ProviderApproval() {
       <div><p style={{letterSpacing:2,fontSize:12,fontWeight:800,margin:0}}>DANI DECLARES · STAFF CONTROL</p><h1 style={{fontSize:38,margin:'8px 0'}}>Provider Approval & Activation</h1><p style={{maxWidth:760,color:'#555'}}>Review the provider's identity, compliance, agreement and selected canonical services. Approval is fail-closed: only a fully reviewed application can become dispatch-eligible.</p></div>
       <a href="/portal/operations" style={{padding:'10px 14px',border:'1px solid #ddd',borderRadius:10,textDecoration:'none',color:'inherit'}}>← Operations</a>
     </header>
+    <ReplacementProviderResearchPanel applications={applications} applicationEvidenceReady={applicationEvidenceReady} applicationRefreshVersion={applicationRefreshVersion} onRefreshApplications={() => load({ background: true })} />
     {error && <div style={{padding:14,borderRadius:10,background:'#fff0f0',color:'#8b1e1e',marginBottom:16}}>{error}</div>}
     {message && <div style={{padding:14,borderRadius:10,background:'#edf8ef',color:'#276b35',marginBottom:16}}>✓ {message}</div>}
     <section style={{display:'grid',gridTemplateColumns:'360px 1fr',gap:20}}>

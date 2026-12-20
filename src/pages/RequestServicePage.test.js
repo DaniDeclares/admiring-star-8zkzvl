@@ -3,9 +3,9 @@ import path from 'path';
 
 describe('public request front door regressions',()=>{
  const source=fs.readFileSync(path.join(__dirname,'RequestServicePage.jsx'),'utf8');
- test('routing helper remains optional and never disables submit',()=>{
+ test('routing helper remains optional; loading and unverified linked requests block submit',()=>{
   expect(source).toContain('(optional)');
-  expect(source).toContain('disabled={loading}');
+  expect(source).toContain('disabled={loading||blockedLinkedRequest}');
   expect(source).not.toContain('activeFrontDoors.length>0&&!form.frontDoorCode');
  });
 

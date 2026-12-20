@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Helmet } from 'react-helmet-async';
 import { Link, useLocation } from 'react-router-dom';
+import { siteConfig } from '../data/siteConfig';
 import { HOLIDAY_INTEREST_ROLES, HOLIDAY_INTEREST_AREAS, HOLIDAY_CONTACT_CONSENT } from '../lib/holidayCommunityInterest.js';
 
 const attrKeys = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'ref'];
@@ -48,7 +49,7 @@ export default function HolidayCommunityPage() {
   }
   const field = 'w-full rounded-xl border border-[color:var(--dd-border)] p-3.5 bg-[var(--dd-white)] text-[color:var(--dd-ink)] focus:outline-[color:var(--dd-burgundy)]';
   const label = 'block text-sm font-bold text-[color:var(--dd-burgundy-deep)] mb-2';
-  return <main className="min-h-screen bg-[var(--dd-ivory)] text-[color:var(--dd-ink)]">
+  return <div className="min-h-screen bg-[var(--dd-ivory)] text-[color:var(--dd-ink)]">
     <Helmet><title>The Holiday Mission — 2026 | DANI DECLARES</title><meta name="description" content="Privately express family or community support interest in DANI DECLARES Holiday 2026 mission in Metro Atlanta." /></Helmet>
     <section className="bg-[var(--dd-burgundy-deep)] text-white"><div className="max-w-3xl mx-auto px-5 py-14">
       <Link to="/connect" className="text-[color:var(--dd-gold-soft)] underline">All ways to connect</Link>
@@ -78,7 +79,7 @@ export default function HolidayCommunityPage() {
         <Link className="inline-block mt-6 underline text-[color:var(--dd-burgundy)]" to="/connect">Explore other ways to connect</Link>
       </div> : <form onSubmit={submit} className="bg-[var(--dd-white)] border border-[color:var(--dd-border-gold)] rounded-2xl shadow-sm p-6 sm:p-9 space-y-5">
         <h2 className="text-2xl font-bold text-[color:var(--dd-burgundy-deep)]">Register your interest</h2>
-        {state.error && <div role="alert" className="bg-red-50 text-red-800 border border-red-200 rounded-xl p-4">{state.error}</div>}
+        {state.error && <div role="alert" className="bg-red-50 text-red-800 border border-red-200 rounded-xl p-4">{state.error}<p className="mt-2 text-sm">You may also email <a className="font-bold underline" href={'mailto:' + siteConfig.emails.vendor + '?subject=Holiday%20Mission%20Inquiry'}>{siteConfig.emails.vendor}</a> with your general inquiry. Please do not include children’s names, home addresses, medical information or other sensitive details. An email is not confirmation of assistance.</p></div>}
         <div className="hidden" aria-hidden="true"><label>Leave this empty<input tabIndex={-1} autoComplete="off" value={form.website} onChange={e=>set('website',e.target.value)}/></label></div>
         <div><label htmlFor="holiday-role" className={label}>I am contacting DANI as *</label>
           <select id="holiday-role" required className={field} value={form.role} onChange={e=>set('role',e.target.value)}>
@@ -102,5 +103,5 @@ export default function HolidayCommunityPage() {
         <p className="text-xs text-[color:var(--dd-muted)]">Your information is collected for this inquiry and is not a general marketing subscription. Read our <Link to="/privacy" className="underline">privacy policy</Link>.</p>
       </form>}
     </section>
-  </main>;
+  </div>;
 }

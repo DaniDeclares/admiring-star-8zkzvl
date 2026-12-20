@@ -4,6 +4,17 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 const cors = {"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization, x-client-info, apikey, content-type","Access-Control-Allow-Methods":"POST, OPTIONS"};
 const STAFF_ROLES = new Set(["admin","owner","staff_admin","staff"]);
 const response=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{...cors,"Content-Type":"application/json"}});
+async function readAllRows(queryFactory:()=>any,pageSize=500):Promise<any[]>{
+ const rows:any[]=[];
+ for(let offset=0;;offset+=pageSize){
+  const {data,error}=await queryFactory().range(offset,offset+pageSize-1);
+  if(error)throw error;
+  const page=data||[];
+  rows.push(...page);
+  if(page.length<pageSize)break;
+ }
+ return rows;
+}
 // Document types that gate a category status field on the parent application.
 // Mirrors dd_record_provider_application_document's upload-time RECEIVED
 // cascade -- this is the matching VERIFY-time cascade, since nothing else in
@@ -28,25 +39,29 @@ Deno.serve(async(req)=>{
   const role=userData.user.app_metadata?.portal_role||userData.user.app_metadata?.role; if(!STAFF_ROLES.has(role))return response({success:false,error:"Staff authorization required"},403);
   const body=await req.json().catch(()=>({})); const action=body?.action||"list";
   if(action==="list"){
-   const {data:applications,error}=await admin.from("dd_provider_applications").select("*").order("created_at",{ascending:false}); if(error)throw error;
+   const applications=await readAllRows(()=>admin.from("dd_provider_applications").select("*").order("created_at",{ascending:false}).order("id",{ascending:true}));
    const ids=(applications||[]).map((x:any)=>x.id); if(!ids.length)return response({success:true,applications:[]});
-   const [{data:capabilities,error:capError},{data:documents,error:docError}]=await Promise.all([
-    admin.from("dd_provider_application_capabilities").select("*").in("application_id",ids).order("created_at",{ascending:true}),
-    admin.from("dd_provider_application_documents").select("id, application_id, capability_id, document_type, storage_path, verification_status, issuing_authority, document_number, jurisdiction, issue_date, expiration_date, reviewer_notes, uploaded_at, verified_at, verified_by").in("application_id",ids).order("uploaded_at",{ascending:true})
-   ]); if(capError)throw capError; if(docError)throw docError;
+   const [capabilities,documents,events]=await Promise.all([
+    readAllRows(()=>admin.from("dd_provider_application_capabilities").select("*").in("application_id",ids).order("application_id",{ascending:true}).order("created_at",{ascending:true}).order("id",{ascending:true})),
+    readAllRows(()=>admin.from("dd_provider_application_documents").select("id, application_id, capability_id, document_type, storage_path, verification_status, issuing_authority, document_number, jurisdiction, issue_date, expiration_date, reviewer_notes, uploaded_at, verified_at, verified_by, version, expires_at").in("application_id",ids).order("application_id",{ascending:true}).order("uploaded_at",{ascending:true}).order("id",{ascending:true})),
+    readAllRows(()=>admin.from("dd_provider_application_events").select("id,application_id,event_type,from_status,to_status,created_at").in("application_id",ids).order("application_id",{ascending:true}).order("created_at",{ascending:true}).order("id",{ascending:true}))
+   ]);
    // dd-vendor-onboarding is a private bucket -- storage_path is only the
    // object path, so staff could never actually view the ID/COI/W9 file
    // they were being asked to verify. Batch-sign once for the whole list.
    const docPaths=(documents||[]).map((doc:any)=>doc.storage_path).filter(Boolean);
-   let signedByPath=new Map<string,string>();
-   if(docPaths.length){
-    const {data:signedUrls}=await admin.storage.from("dd-vendor-onboarding").createSignedUrls(docPaths,3600);
-    signedByPath=new Map((signedUrls||[]).filter((entry:any)=>!entry.error).map((entry:any)=>[entry.path,entry.signedUrl]));
+   const signedByPath=new Map<string,string>();
+   for(let offset=0;offset<docPaths.length;offset+=500){
+    const batch=docPaths.slice(offset,offset+500);
+    const {data:signedUrls,error:signedError}=await admin.storage.from("dd-vendor-onboarding").createSignedUrls(batch,3600);
+    if(signedError)throw signedError;
+    (signedUrls||[]).filter((entry:any)=>!entry.error).forEach((entry:any)=>signedByPath.set(entry.path,entry.signedUrl));
    }
    const documentsSigned=(documents||[]).map((doc:any)=>({...doc,signed_url:doc.storage_path?signedByPath.get(doc.storage_path)||null:null}));
    const capsByApp=new Map<string,any[]>(); for(const cap of capabilities||[])capsByApp.set(cap.application_id,[...(capsByApp.get(cap.application_id)||[]),cap]);
    const docsByApp=new Map<string,any[]>(); for(const doc of documentsSigned)docsByApp.set(doc.application_id,[...(docsByApp.get(doc.application_id)||[]),doc]);
-   return response({success:true,applications:(applications||[]).map((app:any)=>({...app,capabilities:capsByApp.get(app.id)||[],documents:docsByApp.get(app.id)||[]}))});
+   const eventsByApp=new Map<string,any[]>(); for(const event of events)eventsByApp.set(event.application_id,[...(eventsByApp.get(event.application_id)||[]),event]);
+   return response({success:true,applications:applications.map((app:any)=>({...app,capabilities:capsByApp.get(app.id)||[],documents:docsByApp.get(app.id)||[],events:eventsByApp.get(app.id)||[]}))});
   }
   const applicationId=body?.applicationId; if(!applicationId)return response({success:false,error:"applicationId is required"},400);
   if(action==="approve_and_activate"){
