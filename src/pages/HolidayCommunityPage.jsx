@@ -52,6 +52,7 @@ export default function HolidayCommunityPage() {
     <Helmet><title>The Holiday Mission — 2026 | DANI DECLARES</title><meta name="description" content="Find or share resources, volunteer, or collaborate through the DANI DECLARES Holiday Mission across the United States." /></Helmet>
     <section className="bg-[var(--dd-burgundy-deep)] text-white"><div className="max-w-3xl mx-auto px-5 py-14">
       <Link to="/connect" className="text-[color:var(--dd-gold-soft)] underline">All ways to connect</Link>
+      <Link to="/community" className="ml-4 text-[color:var(--dd-gold-soft)] underline">Browse community resources</Link>
       <p className="mt-5 tracking-widest uppercase text-[color:var(--dd-gold-soft)] text-sm font-bold">DANI DECLARES LLC | THE HOLIDAY MISSION — 2026</p>
       <h1 style={{ color: "var(--dd-white)" }} className="mt-3 text-4xl md:text-5xl font-bold">{showContributorInvitation ? "Your Skills. Someone’s Next Step." : "Community Support & Opportunity"}</h1>
       <p className="mt-4 leading-7 text-[color:var(--dd-cream)]">Getting the keys is only the beginning. We are building connections between people who need resources and people who have resources to share, supporting families navigating housing instability or transitions into stable housing across the United States.</p>

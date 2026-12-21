@@ -127,6 +127,7 @@ export default function ConnectPage() {
             <span>✦</span><span className="text-[11px] font-extrabold uppercase tracking-[.2em]">We Handle The Execution</span><span>✦</span>
           </div>
         </div>
+        <div className="mb-6 rounded-xl border border-[var(--dd-border-gold)] bg-[var(--dd-white)] p-5"><h3 className="text-xl font-bold">Community &amp; Resource Network</h3><p className="mt-2">Browse resources, program details, deadlines and volunteer opportunities without submitting a form.</p><Link to="/community" className="mt-3 inline-block font-bold underline">Explore the community hub</Link></div>
         <p className="mb-5 text-center text-xs font-bold uppercase tracking-[.2em] text-[var(--dd-burgundy)]">Choose your Holiday Mission path</p>
         <div className="grid gap-4 sm:grid-cols-2">
           {PATHS.slice(1,5).map((item,i)=><RouteCard key={item.title} item={item} search={search} compact index={i+1}/>)}

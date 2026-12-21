@@ -11,6 +11,12 @@ const DEFAULT = {
 
 const ROUTES = {
   "/": DEFAULT,
+  "/community": { title: "Community & Resource Network | DANI DECLARES", description: "Browse community resources, organization programs, calendars and volunteer opportunities." },
+  "/community/resources": { title: "Community & Resource Network | DANI DECLARES", description: "Browse community resources, organization programs, calendars and volunteer opportunities." },
+  "/community/organizations": { title: "Community & Resource Network | DANI DECLARES", description: "Browse community resources, organization programs, calendars and volunteer opportunities." },
+  "/community/calendar": { title: "Community & Resource Network | DANI DECLARES", description: "Browse community resources, organization programs, calendars and volunteer opportunities." },
+  "/community/opportunities": { title: "Community & Resource Network | DANI DECLARES", description: "Browse community resources, organization programs, calendars and volunteer opportunities." },
+  "/community/home-transition": { title: "Community & Resource Network | DANI DECLARES", description: "Browse community resources, organization programs, calendars and volunteer opportunities." },
   "/services": { title: "Services in Atlanta & Regional South Carolina | DANI DECLARES", description: "Explore home, property, real estate, business, event, field and operational services from DANI DECLARES." },
   "/resident-concierge": { title: "Home Cleaning & Resident Concierge Services | DANI DECLARES", description: "Home cleaning, household resets, organization and concierge support across Metro Atlanta." },
   "/services/property": { title: "Apartment Turnover & Property Support in Atlanta | DANI DECLARES", description: "Unit turns, make-ready cleaning, field documentation, punch support and property readiness services for Atlanta-area property teams." },
