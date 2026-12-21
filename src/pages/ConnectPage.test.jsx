@@ -60,8 +60,9 @@ test('Connect & Join visual hierarchy keeps three accessible, distinct sections 
   expect(html).toContain('aria-labelledby="get-work-title"');
   expect(html).toContain('aria-labelledby="holiday-title"');
   expect(html).toContain('aria-labelledby="work-title"');
-  expect(html).toContain('DANI_Holiday_Mission_Contributor_Flyer_2026_Approved.png');
-  expect(html).toContain('subject=Holiday%20Mission%20Contributor');
+  expect(html).not.toContain('cdn.shopify.com');
+  expect(html).toContain('Across the United States');
+  expect(html).toContain('subject=Holiday%20Mission%202026');
   expect((html.match(/<article\b/g) || [])).toHaveLength(9); // Nine cards plus featured service doorway
   expect((html.match(/href="\/request-service"/g) || [])).toHaveLength(1);
   expect((html.match(/href="\/holiday\/community\?role=/g) || [])).toHaveLength(4);
@@ -82,7 +83,7 @@ test('Connect & Join keeps genuine source context in the visual paths', () => {
   expect(html).not.toContain('utm_campaign=holiday-2026');
 });
 
-test('Connect & Join reuses existing service photography and keeps Holiday artwork unchanged', () => {
+test('Connect & Join preserves service photography while presenting the nationwide Mission', () => {
   const html = renderToStaticMarkup(
     <HelmetProvider><MemoryRouter initialEntries={['/connect']}>
       <ConnectPage />
@@ -94,12 +95,15 @@ test('Connect & Join reuses existing service photography and keeps Holiday artwo
     'pexels-pavel-danilyuk-7937734.jpg',
   ];
   expectedPhotos.forEach(photo => expect(html).toContain(photo));
-  expect((html.match(/DANI_Holiday_Mission_Contributor_Flyer_2026_Approved.png/g) || [])).toHaveLength(1);
-  expect(html).toContain('Holiday 2026');
+  expect(html).not.toContain('cdn.shopify.com');
+  expect(html).toContain('The Holiday Mission · 2026');
   expect(html).not.toContain('Supporting transitions into a home');
   expect(html).not.toContain('pexels-rdne-8581413.jpg');
-  expect(html).toContain('Ways you could contribute');
-  expect(html).toContain('Local businesses &amp; community partners wanted');
+  expect(html).toContain('Ways to connect');
+  expect(html).toContain('I’m looking for resources');
+  expect(html).toContain('I have resources to share');
+  expect(html).toContain('I want to volunteer');
+  expect(html).toContain('My organization wants to collaborate');
   expect(html).toContain('aria-labelledby="get-work-title"');
   expect(html).toContain('aria-labelledby="holiday-title"');
   expect(html).toContain('aria-labelledby="work-title"');

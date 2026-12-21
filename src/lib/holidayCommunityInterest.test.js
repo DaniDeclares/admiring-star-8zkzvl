@@ -27,3 +27,20 @@ test('input is bounded and does not accept unknown beneficiary status',()=>{
  expect(result.record.note.length).toBe(600);
  expect(result.record.attribution.utm_content.length).toBe(120);
 });
+
+test('nationwide intake persists a normalized city and state without new database columns', () => {
+  const result = normalizeHolidayInterest({...valid,city:'Seattle',region:'WA',role:'VOLUNTEER',participationMode:'REMOTE',note:'Research and outreach'});
+  expect(result.ok).toBe(true);
+  expect(result.record.city).toBe('Seattle, WA');
+  expect(result.record.note).toBe('Participation: Remotely / from anywhere. Research and outreach');
+  expect(result.record).not.toHaveProperty('region');
+  expect(result.record).not.toHaveProperty('participationMode');
+});
+test('new clients must supply a recognized U.S. region while legacy payloads remain valid', () => {
+  expect(normalizeHolidayInterest({...valid,city:'Juneau',region:'AK'}).record.city).toBe('Juneau, AK');
+  expect(normalizeHolidayInterest({...valid,city:'San Juan',region:'PR'}).record.city).toBe('San Juan, PR');
+  expect(normalizeHolidayInterest({...valid,region:''}).errors).toContain('REGION_INVALID');
+  expect(normalizeHolidayInterest({...valid,region:'XX'}).errors).toContain('REGION_INVALID');
+  expect(normalizeHolidayInterest({...valid,role:'VOLUNTEER',participationMode:'UNKNOWN'}).errors).toContain('PARTICIPATION_MODE_INVALID');
+  expect(normalizeHolidayInterest(valid).record.city).toBe('Decatur, GA');
+});

@@ -72,6 +72,7 @@ import PortfolioPage from "./pages/PortfolioPage.jsx";
 import HandledCampaignPage from "./pages/HandledCampaignPage.jsx";
 import ConnectPage from "./pages/ConnectPage.jsx";
 import HolidayCommunityPage from "./pages/HolidayCommunityPage.jsx";
+import CommunityHubPage from "./pages/CommunityHubPage.jsx";
 
 // ServiceCta and several service detail pages build "/book?service=X" links
 // expecting RequestServicePage's ?service= param to pre-select that service.
@@ -96,6 +97,12 @@ export default function App() {
         <Route path="/contact" element={<ContactPage />} />
         <Route path="/connect" element={<ConnectPage />} />
         <Route path="/holiday/community" element={<HolidayCommunityPage />} />
+        <Route path="/community" element={<CommunityHubPage />} />
+        <Route path="/community/resources" element={<CommunityHubPage />} />
+        <Route path="/community/organizations" element={<CommunityHubPage />} />
+        <Route path="/community/calendar" element={<CommunityHubPage />} />
+        <Route path="/community/opportunities" element={<CommunityHubPage />} />
+        <Route path="/community/home-transition" element={<CommunityHubPage />} />
         <Route path="/services" element={<ServicesPage />} />
         <Route path="/service-areas/:slug" element={<SeoLandingPage />} />
         <Route path="/catalog" element={<CommercialCatalogPage />} />

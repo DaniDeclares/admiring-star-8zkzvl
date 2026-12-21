@@ -5,10 +5,10 @@ import './PublicJourney.css';
 
 const PATHS = [
   { title: 'Request a service', detail: 'Home, property, business, event or institutional work. Select the service and receive a governed quote or next step.', path: '/request-service', button: 'Request service' },
-  { title: 'Family holiday support', detail: 'Express private interest in our developing Holiday 2026 mission for families navigating housing instability or transition.', path: '/holiday/community', button: 'Register family interest', role: 'FAMILY_SUPPORT' },
-  { title: 'Help the holiday mission', detail: 'Businesses, organizations and individuals: offer supplies, services, volunteer time or connections. No purchase required.', path: '/holiday/community', button: 'Offer community support', role: 'SPONSOR' },
-  { title: 'Community organization', detail: 'Connect with DANI about community needs, resource partners and appropriate assistance pathways.', path: '/holiday/community', button: 'Connect an organization', role: 'COMMUNITY_ORG' },
-  { title: 'Volunteer skills or time', detail: 'Offer time, professional skills, coordination help or services toward our developing community mission.', path: '/holiday/community', button: 'Volunteer interest', role: 'VOLUNTEER' },
+  { title: 'I’m looking for resources', detail: 'Tell us what your household needs and your general U.S. location. We’ll explore appropriate resource connections privately.', path: '/holiday/community', button: 'Find resources', role: 'FAMILY_SUPPORT' },
+  { title: 'I have resources to share', detail: 'Share household goods, surplus inventory, services, programs or useful community connections anywhere in the United States.', path: '/holiday/community', button: 'Share resources', role: 'SPONSOR' },
+  { title: 'My organization wants to collaborate', detail: 'Connect with us about existing programs, resource referrals, hosting opportunities or community partnerships.', path: '/holiday/community', button: 'Explore collaboration', role: 'COMMUNITY_ORG' },
+  { title: 'I want to volunteer', detail: 'Offer time, professional skills, research, outreach or coordination help remotely or in your own community.', path: '/holiday/community', button: 'Volunteer skills or time', role: 'VOLUNTEER' },
   { title: 'Refer clients or exchange leads', detail: 'Connect about reciprocal referrals and introductions. Any paid referral terms require separate agreement; no commission is promised here.', path: '/partner-network', button: 'Discuss referrals', participation: 'BUSINESS_PARTNER', focus: 'referrals' },
   { title: 'Become a business partner', detail: 'Explore collaboration, subcontracting, property relationships or joint opportunities with DANI.', path: '/partner-network', button: 'Explore partnership', participation: 'BUSINESS_PARTNER', focus: 'partnership' },
   { title: 'Vendor or supplier', detail: 'Introduce your company, available products, supplies or subcontractable business services for consideration.', path: '/partner-network', button: 'Introduce vendor capabilities', participation: 'BUSINESS_PARTNER', focus: 'vendor' },
@@ -27,7 +27,6 @@ export function destinationFor(path, search, extra = {}) {
   return query ? path + '?' + query : path;
 }
 
-const approvedMissionFlyer = 'https://cdn.shopify.com/s/files/1/0763/0825/0763/files/DANI_Holiday_Mission_Contributor_Flyer_2026_Approved.png?v=1794112626';
 const intentFor = (item, search) => destinationFor(item.path, search, {
   role: item.role, participation: item.participation, focus: item.focus,
   ...(item.provider ? { audience: 'provider' } : {}),
@@ -61,7 +60,7 @@ export default function ConnectPage() {
         <div className="grid items-center gap-6 lg:grid-cols-[minmax(0,1.45fr)_minmax(220px,.55fr)]">
           <div className="max-w-4xl">
             <h1 >A clear place to start.<br /><span className="text-[var(--dd-burgundy)]">Whatever brings you here.</span></h1>
-            <p className="dd-j-copy">Need work handled? Want to support our community mission? Interested in working with DANI? Choose the path that fits. We’ll keep each request in the right workflow.</p>
+            <p className="dd-j-copy">Need work handled? Looking for resources or want to support our nationwide community mission? Interested in working with DANI? Choose the path that fits. We’ll keep each request in the right workflow.</p>
           </div>
           <figure className="hidden lg:block relative m-0">
             <div className="absolute -inset-2 rounded-[1.7rem] border border-[var(--dd-gold-soft)] opacity-50" aria-hidden="true" />
@@ -96,7 +95,7 @@ export default function ConnectPage() {
 
     <section id="holiday-mission" aria-labelledby="holiday-title" className="scroll-mt-20 border-y border-[var(--dd-border-gold)] bg-[var(--dd-cream)] py-14 sm:py-20">
       <div className="mx-auto max-w-6xl px-5 sm:px-8">
-        <SectionTitle id="holiday-title" number="02" eyebrow="Seasonal community initiative" heading="Join the Holiday Mission" description="Separate pathways for families, contributors, community organizations and volunteers. Participation is an expression of interest, not guaranteed assistance or an assignment." />
+        <SectionTitle id="holiday-title" number="02" eyebrow="Nationwide community initiative" heading="Join the Holiday Mission" description="A resource-connection initiative for families in transition, open to individuals, businesses, volunteers and community organizations across the United States." />
         <div className="mb-7 overflow-hidden rounded-3xl border-2 border-[var(--dd-gold)] bg-[var(--dd-ivory)] shadow-md">
           <div aria-hidden="true" className="flex items-center justify-between bg-[var(--dd-burgundy-deep)] px-5 py-3 text-[var(--dd-gold-soft)] sm:px-8">
             <span className="text-lg tracking-[.3em]">✦ ✧ ✦</span>
@@ -105,31 +104,35 @@ export default function ConnectPage() {
           </div>
           <div className="grid items-center gap-8 p-6 sm:p-9 lg:grid-cols-[minmax(0,1fr)_minmax(260px,.82fr)] lg:gap-10">
             <div className="max-w-lg">
-              <p className="text-xs font-extrabold uppercase tracking-[.18em] text-[var(--dd-burgundy)]">Local businesses & community partners wanted</p>
+              <p className="text-xs font-extrabold uppercase tracking-[.18em] text-[var(--dd-burgundy)]">Across the United States</p>
               <h3 className="mt-4 font-serif text-3xl font-bold italic leading-tight text-[var(--dd-burgundy-deep)] sm:text-4xl">Your Skills. Someone’s Next Step.</h3>
               <div aria-hidden="true" className="mt-5 h-1 w-28 rounded-full bg-[var(--dd-gold)]" />
-              <p className="mt-5 max-w-xl text-base leading-8 text-[var(--dd-ink)]">DANI is seeking businesses, organizations and individuals interested in offering skills, services, time or resources to help families navigating housing instability or a transition into stable housing.</p>
+              <p className="mt-5 max-w-xl text-base leading-8 text-[var(--dd-ink)]">Imagine a family getting the keys to a new home. Getting the keys is only the beginning. DANI DECLARES is building connections between people who need resources and people who have resources to share, wherever they are in the United States.</p>
               <div className="mt-6 rounded-xl border border-[var(--dd-gold)] bg-white/80 p-5">
-                <p className="text-xs font-extrabold uppercase tracking-[.18em] text-[var(--dd-burgundy)]">Ways you could contribute</p>
-                <p className="mt-3 text-sm leading-7 text-[var(--dd-ink)]">Home and property support · business and creative skills · moving and supplies · volunteer and community support.</p>
+                <p className="text-xs font-extrabold uppercase tracking-[.18em] text-[var(--dd-burgundy)]">Ways to connect</p>
+                <p className="mt-3 text-sm leading-7 text-[var(--dd-ink)]">Find resources · share goods or services · volunteer locally or remotely · introduce a community organization. Our goal extends beyond the holidays.</p>
               </div>
-              <a href="mailto:vendors@danideclares.com?subject=Holiday%20Mission%20Contributor" className="mt-6 inline-flex min-h-[46px] items-center justify-center rounded-xl bg-[var(--dd-burgundy)] px-6 py-3 text-sm font-bold text-white transition hover:bg-[var(--dd-burgundy-deep)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--dd-burgundy)]">Tell us what you can offer <span className="ml-3" aria-hidden="true">↗</span></a>
-              <p className="mt-4 text-xs leading-6 text-[var(--dd-muted)]">No purchase required. Interest does not guarantee an assignment or assistance.</p>
+              <a href="mailto:vendors@danideclares.com?subject=Holiday%20Mission%202026" className="mt-6 inline-flex min-h-[46px] items-center justify-center rounded-xl bg-[var(--dd-burgundy)] px-6 py-3 text-sm font-bold text-white transition hover:bg-[var(--dd-burgundy-deep)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--dd-burgundy)]">Email about the Mission <span className="ml-3" aria-hidden="true">↗</span></a>
+              <p className="mt-4 text-xs leading-6 text-[var(--dd-muted)]">No purchase or monetary contribution is required. Connections depend on verified needs, available resources and appropriate arrangements.</p>
             </div>
-            <figure className="m-0 rounded-2xl border border-[var(--dd-gold)] bg-white p-3 shadow-lg sm:p-4">
-              <img src={approvedMissionFlyer} alt="Approved DANI Holiday Mission contributor flyer showing ways to offer skills, time, services and resources" className="h-auto w-full rounded-lg object-contain" loading="lazy" />
-              <figcaption className="mt-3 text-center text-xs font-semibold text-[var(--dd-burgundy-deep)]">The approved Holiday Mission 2026 flyer</figcaption>
-            </figure>
+            <aside aria-label="Our shared purpose" className="rounded-2xl border border-[var(--dd-border-gold)] bg-[var(--dd-white)] p-7 sm:p-9">
+              <p className="text-xs font-bold uppercase tracking-[.18em] text-[var(--dd-burgundy)]">One connection at a time</p>
+              <p className="mt-5 font-serif text-3xl leading-tight text-[var(--dd-burgundy-deep)]">Getting the keys is only the beginning.</p>
+              <div aria-hidden="true" className="my-5 h-px w-24 bg-[var(--dd-gold)]" />
+              <p className="text-sm leading-7 text-[var(--dd-muted)]">A clean place to rest. A bed to sleep in. Essentials for a first family meal. One item, one skill, one introduction or one hour can help someone take their next step.</p>
+              <p className="mt-5 text-sm font-bold text-[var(--dd-burgundy-deep)]">Nationwide participation. Local and remote connections.</p>
+            </aside>
           </div>
           <div aria-hidden="true" className="flex items-center justify-center gap-4 border-t border-[var(--dd-gold)] bg-[var(--dd-cream)] px-5 py-3 text-center text-[var(--dd-burgundy)]">
             <span>✦</span><span className="text-[11px] font-extrabold uppercase tracking-[.2em]">We Handle The Execution</span><span>✦</span>
           </div>
         </div>
+        <div className="mb-6 rounded-xl border border-[var(--dd-border-gold)] bg-[var(--dd-white)] p-5"><h3 className="text-xl font-bold">Community &amp; Resource Network</h3><p className="mt-2">Browse resources, program details, deadlines and volunteer opportunities without submitting a form.</p><Link to="/community" className="mt-3 inline-block font-bold underline">Explore the community hub</Link></div>
         <p className="mb-5 text-center text-xs font-bold uppercase tracking-[.2em] text-[var(--dd-burgundy)]">Choose your Holiday Mission path</p>
         <div className="grid gap-4 sm:grid-cols-2">
           {PATHS.slice(1,5).map((item,i)=><RouteCard key={item.title} item={item} search={search} compact index={i+1}/>)}
         </div>
-        <div className="mt-6 rounded-xl border border-[var(--dd-border-gold)] bg-[var(--dd-white)] p-5 text-xs leading-6 text-[var(--dd-muted)]"><strong className="text-[var(--dd-burgundy-deep)]">Participation notice:</strong> This is an interest registry, not an approved aid program or guarantee of resources. Family information is collected separately from commercial leads. Contributor interest does not imply confirmed assignments.</div>
+        <div className="mt-6 rounded-xl border border-[var(--dd-border-gold)] bg-[var(--dd-white)] p-5 text-xs leading-6 text-[var(--dd-muted)]"><strong className="text-[var(--dd-burgundy-deep)]">Participation notice:</strong> This is a voluntary resource-connection interest registry, not an approved aid program or guarantee of funding, assistance, housing or assignments. Family information is collected privately, separately from commercial leads. Nationwide participation is open; local fulfillment depends on available partners.</div>
       </div>
     </section>
 
