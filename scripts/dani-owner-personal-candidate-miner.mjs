@@ -6,15 +6,12 @@
  * Writes only evidence-backed candidate records to the existing owner-personal table.
  */
 
-const DRY_RUN=process.argv.includes('--dry-run')||process.env.DANI_MINER_DRY_RUN==='1';
-const SUPABASE_URL=(process.env.PRODUCTION_SUPABASE_URL||'').replace(/\/+$/,'');
-const SUPABASE_KEY=process.env.PRODUCTION_SUPABASE_SERVICE_ROLE_KEY||'';
-if(!DRY_RUN&&(!SUPABASE_URL||!SUPABASE_KEY)) throw new Error('Production Supabase credentials are required');
+import { pathToFileURL } from 'node:url';
 
 const UA='DANI-Owner-Personal-Candidate-Miner/1.0 (+public research; no contact)';
 const SOURCE={
   name:'LavenderMarriageWorld:new',
-  rss:'https://www.reddit.com/r/LavenderMarriageWorld/new/.rss',
+  subreddit:'LavenderMarriageWorld',
   json:'https://www.reddit.com/r/LavenderMarriageWorld/new.json?limit=100&raw_json=1'
 };
 
@@ -25,34 +22,11 @@ const financial=/\b(?:financial(?:ly)? stable|provider|career|accountant|enginee
 const bad=/\b(?:visa|green card|citizenship only|sugar daddy|allowance|pay me|send money|crypto|investment opportunity)\b/i;
 const ageRe=/\b([2-6]\d)\s*(?:m|male|yo|years? old)\b/i;
 
-function decodeXml(value=''){
-  return value
-    .replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"')
-    .replace(/&#39;/g,"'").replace(/&amp;/g,'&');
-}
-function stripHtml(value=''){ return decodeXml(value).replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim(); }
 function textOf(post){ return [post.title||'',post.selftext||''].join('\n').trim(); }
 function ageOf(text){ const m=text.match(ageRe); return m?m[1]:null; }
 function locationOf(text){
   const m=text.match(/\b(?:based in|living in|live in|from)\s+([A-Z][A-Za-z .,'-]{2,60})(?:[.\n,]|$)/);
   return m?m[1].trim():null;
-}
-
-function rssPosts(xml,sourceName){
-  const out=[];
-  for(const match of xml.matchAll(/<entry>([\s\S]*?)<\/entry>/g)){
-    const entry=match[1];
-    const title=decodeXml(entry.match(/<title[^>]*>([\s\S]*?)<\/title>/)?.[1]||'');
-    const content=stripHtml(entry.match(/<content[^>]*>([\s\S]*?)<\/content>/)?.[1]||'');
-    const href=decodeXml(entry.match(/<link[^>]+href="([^"]+)"/)?.[1]||'');
-    const id=(href.match(/\/comments\/([^/]+)/)||[])[1];
-    if(!id||!href) continue;
-    out.push({
-      id,title,selftext:content,permalink:new URL(href).pathname,
-      subreddit:sourceName,over_18:false,removed_by_category:null,author:'public-rss'
-    });
-  }
-  return out;
 }
 
 function candidate(post){
@@ -99,72 +73,112 @@ function candidate(post){
   };
 }
 
-async function fetchPosts(){
-  try{
-    const rss=await fetch(SOURCE.rss,{headers:{'User-Agent':UA,'Accept':'application/atom+xml,application/rss+xml,text/xml'}});
-    if(rss.ok) return {transport:'RSS',posts:rssPosts(await rss.text(),SOURCE.name)};
-    console.warn('rss source unavailable',SOURCE.name,rss.status);
-  }catch(e){ console.warn('rss source failure',SOURCE.name,String(e.message).slice(0,300)); }
-
-  try{
-    const r=await fetch(SOURCE.json,{headers:{'User-Agent':UA,'Accept':'application/json'}});
-    if(r.ok){
-      const j=await r.json();
-      return {transport:'JSON',posts:(j?.data?.children||[]).map(child=>child?.data).filter(Boolean)};
-    }
-    console.warn('json source unavailable',SOURCE.name,r.status);
-  }catch(e){ console.warn('json source failure',SOURCE.name,String(e.message).slice(0,300)); }
-
-  throw new Error('NO_PUBLIC_CANDIDATE_SOURCE_REACHABLE');
+// RSS is discovery-only: it cannot establish the existing mature/removed/deleted
+// content gates. Do not synthesize those facts or fall back around access denial.
+const SOURCE_TIMEOUT_MS=10_000;
+function sourceError(reason,status){
+  const err=new Error('NO_PUBLIC_CANDIDATE_SOURCE_REACHABLE: '+reason+(status===undefined?'':' (HTTP '+status+')'));
+  err.code='NO_PUBLIC_CANDIDATE_SOURCE_REACHABLE';
+  err.reason=reason;
+  return err;
 }
 
-async function supabase(path,opts={}){
-  const r=await fetch(SUPABASE_URL+'/rest/v1/'+path,{
+function validateListing(listing){
+  if(listing?.kind!=='Listing'||!Array.isArray(listing?.data?.children)||listing.data.children.length>100){
+    throw sourceError('SOURCE_INVALID_RESPONSE');
+  }
+  // An empty, structurally valid Listing is different from malformed input.
+  return listing.data.children.map(child=>{
+    const post=child?.data;
+    if(child?.kind!=='t3'||!post||
+       typeof post.id!=='string'||!(/^[a-z0-9]{1,16}$/i.test(post.id))||
+       typeof post.subreddit!=='string'||post.subreddit.toLowerCase()!==SOURCE.subreddit.toLowerCase()||
+       typeof post.permalink!=='string'||
+       !new RegExp('^/r/'+SOURCE.subreddit+'/comments/'+post.id+'(?:/[a-z0-9_-]+)?/?$','i').test(post.permalink)||
+       typeof post.title!=='string'||typeof post.selftext!=='string'||
+       typeof post.author!=='string'||!post.author.trim()||
+       typeof post.over_18!=='boolean'||
+       !(post.removed_by_category===null||typeof post.removed_by_category==='string')){
+      // Missing metadata is unknown, never evidence that a post is safe.
+      throw sourceError('SOURCE_INVALID_POST_METADATA');
+    }
+    return post;
+  });
+}
+
+async function fetchPosts(fetchImpl){
+  let response;
+  try{
+    response=await fetchImpl(SOURCE.json,{
+      method:'GET',
+      headers:{'User-Agent':UA,'Accept':'application/json'},
+      redirect:'error',
+      signal:AbortSignal.timeout(SOURCE_TIMEOUT_MS)
+    });
+  }catch(e){
+    throw sourceError(e?.name==='TimeoutError'||e?.name==='AbortError'?'SOURCE_TIMEOUT':'SOURCE_NETWORK_OR_REDIRECT_FAILURE');
+  }
+  if(!response.ok){
+    const status=response.status;
+    const reason=status===401||status===403?'SOURCE_ACCESS_DENIED':
+      status===429?'SOURCE_RATE_LIMITED':status===404?'SOURCE_NOT_FOUND':'SOURCE_HTTP_UNAVAILABLE';
+    throw sourceError(reason,status);
+  }
+  const mediaType=(response.headers.get('content-type')||'').split(';')[0].trim().toLowerCase();
+  if(mediaType!=='application/json'&&!/^application\/[a-z0-9.+-]+\+json$/.test(mediaType)){
+    throw sourceError('SOURCE_INVALID_RESPONSE');
+  }
+  let listing;
+  try{
+    listing=await response.json();
+  }catch(e){
+    throw sourceError(e?.name==='TimeoutError'||e?.name==='AbortError'?'SOURCE_TIMEOUT':'SOURCE_INVALID_RESPONSE');
+  }
+  return {transport:'JSON',posts:validateListing(listing)};
+}
+
+async function supabase(fetchImpl,base,key,path,opts={}){
+  const r=await fetchImpl(base+'/rest/v1/'+path,{
     ...opts,
     headers:{
-      apikey:SUPABASE_KEY,
-      Authorization:'Bearer '+SUPABASE_KEY,
+      apikey:key,
+      Authorization:'Bearer '+key,
       'Content-Type':'application/json',
       Prefer:opts.prefer||'',
       ...(opts.headers||{})
     }
   });
   const text=await r.text();
-  if(!r.ok) throw new Error('Supabase '+r.status+': '+text.slice(0,500));
+  if(!r.ok) throw new Error('Supabase HTTP '+r.status+(text.includes('exceed_db_size_quota')?' (exceed_db_size_quota)':''));
   return text?JSON.parse(text):null;
 }
 
-async function main(){
-  const {transport,posts}=await fetchPosts();
+export async function runMiner({dryRun=false,base='',key='',fetchImpl=globalThis.fetch}={}){
+  if(!dryRun&&(!base||!key)) throw new Error('Production Supabase credentials are required');
+  const {transport,posts}=await fetchPosts(fetchImpl);
   const found=new Map();
 
   for(const post of posts){
-    if(!post||post.over_18||post.removed_by_category||post.author==='[deleted]') continue;
+    if(post.over_18||post.removed_by_category!==null||post.author==='[deleted]'||['[deleted]','[removed]'].includes(post.selftext.trim())) continue;
     const c=candidate(post);
     if(c) found.set(c.candidate_key,c);
   }
 
-  if(DRY_RUN){
-    console.log(JSON.stringify({
+  if(dryRun){
+    return {
       status:'DRY_RUN_COMPLETED',
       source:SOURCE.name,
       transport,
       scanned_posts:posts.length,
       qualified_candidates:found.size,
-      candidates:[...found.values()].map(c=>({
-        candidate_key:c.candidate_key,
-        source_url:c.source_url,
-        display_name:c.display_name
-      })),
       production_write:false,
       outreach_authorized:false
-    }));
-    return;
+    };
   }
 
   let upserted=0;
   for(const c of found.values()){
-    await supabase('dd_owner_personal_candidates?on_conflict=candidate_key',{
+    await supabase(fetchImpl,base,key,'dd_owner_personal_candidates?on_conflict=candidate_key',{
       method:'POST',
       prefer:'resolution=merge-duplicates,return=minimal',
       body:JSON.stringify(c)
@@ -172,12 +186,12 @@ async function main(){
     upserted++;
   }
 
-  const refreshed=await supabase('rpc/dd_refresh_owner_personal_candidate_cards',{
+  const refreshed=await supabase(fetchImpl,base,key,'rpc/dd_refresh_owner_personal_candidate_cards',{
     method:'POST',
     body:JSON.stringify({p_limit:25})
   });
 
-  console.log(JSON.stringify({
+  return {
     status:'COMPLETED',
     source:SOURCE.name,
     transport,
@@ -186,7 +200,15 @@ async function main(){
     upserted,
     hq_refresh:refreshed,
     outreach_authorized:false
-  }));
+  };
 }
 
-main().catch(e=>{ console.error(e); process.exit(1); });
+async function main(){
+  const dryRun=process.argv.includes('--dry-run')||process.env.DANI_MINER_DRY_RUN==='1';
+  const base=(process.env.PRODUCTION_SUPABASE_URL||'').replace(/\/+$/,'');
+  const key=process.env.PRODUCTION_SUPABASE_SERVICE_ROLE_KEY||'';
+  console.log(JSON.stringify(await runMiner({dryRun,base,key})));
+}
+if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
+  main().catch(e=>{ console.error(e.message); process.exitCode=1; });
+}

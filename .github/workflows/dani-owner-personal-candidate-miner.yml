@@ -12,6 +12,7 @@ on:
       - 'scripts/dani-owner-personal-candidate-miner.mjs'
       - '.github/workflows/dani-owner-personal-candidate-miner.yml'
       - 'src/lib/operations/ownerPersonalCandidateMiner.test.js'
+      - 'scripts/dani-owner-personal-candidate-miner.test.mjs'
   workflow_dispatch: {}
   schedule:
     - cron: '17 */6 * * *'
@@ -35,8 +36,8 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Verify public-source discovery without writes
-        run: node scripts/dani-owner-personal-candidate-miner.mjs --dry-run
+      - name: Verify public-source discovery with offline fixtures (no credentials or writes)
+        run: node --test scripts/dani-owner-personal-candidate-miner.test.mjs
 
   mine:
     if: github.event_name != 'pull_request'
